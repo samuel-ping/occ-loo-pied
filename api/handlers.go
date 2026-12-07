@@ -14,10 +14,16 @@ import (
 
 	"github.com/samuel-ping/occ-loo-pied/internal/db"
 	"github.com/samuel-ping/occ-loo-pied/internal/ntfy"
+	"github.com/samuel-ping/occ-loo-pied/internal/stats"
 	"github.com/samuel-ping/occ-loo-pied/internal/utils"
 	"github.com/samuel-ping/occ-loo-pied/web"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+)
+
+const (
+	DEFAULT_STATS_TIME_ZONE = "America/New_York"
+	STATS_TIME_ZONE_ENV     = "STATS_TIME_ZONE"
 )
 
 var bathroomOccupied bool
@@ -223,40 +229,44 @@ func deleteMetricHandler(w http.ResponseWriter, r *http.Request, client *db.Mong
 	w.WriteHeader(http.StatusOK)
 }
 
-func usagesByDayHandler(w http.ResponseWriter, _ *http.Request, client *db.MongoClient) {
-	usagesByDay, err := client.UsagesByDay()
+func getStatsHandler(w http.ResponseWriter, r *http.Request, client *db.MongoClient) {
+	metrics, err := client.GetAllMetrics()
 	if err != nil {
-		log.Printf("Error getting usages by day: %v\n", err)
-		http.Error(w, "Error getting usages by day", http.StatusInternalServerError)
+		log.Printf("Error getting metrics for stats: %v\n", err)
+		http.Error(w, "Error getting metrics", http.StatusInternalServerError)
 		return
 	}
 
-	dayWithLeastUsage, dayWithMostUsage := utils.FindLeastAndMostUsagesInADay(usagesByDay)
+	visits := make([]stats.Visit, 0, len(metrics))
+	for _, metric := range metrics {
+		if metric.StartTime == nil {
+			continue
+		}
+		visits = append(visits, stats.Visit{
+			Start:    *metric.StartTime,
+			Duration: metric.Duration,
+		})
+	}
 
-	w.Header().Set("Content-Type", "text/json")
+	rangeKey := stats.NormalizeRange(r.URL.Query().Get("range"))
+	result := stats.Compute(visits, time.Now(), statsLocation(), rangeKey)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(
-		usagesByDayResponse{
-			UsagesByDay:       usagesByDay,
-			LeastUsagesInADay: dayWithLeastUsage.TimesUsed,
-			MostUsagesInADay:  dayWithMostUsage.TimesUsed,
-		},
-	)
+	json.NewEncoder(w).Encode(result)
 }
 
-func getStatsHandler(w http.ResponseWriter, _ *http.Request, client *db.MongoClient) {
-	generalMetrics, err := client.CalcStats()
-	if err != nil {
-		log.Printf("error calculating stats: %v\n", err)
-		http.Error(w, "error calculating stats", http.StatusInternalServerError)
-		return
+func statsLocation() *time.Location {
+	name := os.Getenv(STATS_TIME_ZONE_ENV)
+	if name == "" {
+		name = DEFAULT_STATS_TIME_ZONE
 	}
 
-	w.Header().Set("Content-Type", "text/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(
-		statsResponse{
-			Stats: generalMetrics,
-		},
-	)
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		log.Printf("Error loading time zone %s: %v\n", name, err)
+		return time.UTC
+	}
+	return location
 }

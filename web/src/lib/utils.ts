@@ -1,4 +1,4 @@
-import { OCCUPIED_API_URL, METRICS_API_URL } from './constants';
+import { OCCUPIED_API_URL, METRICS_API_URL, STATS_API_URL } from './constants';
 
 interface occupiedResponse {
 	occupied: boolean;
@@ -127,67 +127,76 @@ export async function deleteMetric(id: string) {
 	}
 }
 
-interface usagesByDayResponse {
-	usagesByDay: usageByDayMetric[];
-	leastUsagesInADay: number;
-	mostUsagesInADay: number;
+export type StatsRange = '7d' | '30d' | '90d' | 'all';
+
+export interface StatsBucket {
+	label: string;
+	count: number;
 }
 
-export interface usageByDayMetric {
-	date: string;
-	timesUsed: number;
+export interface StatsHabit {
+	currentStreakDays: number;
+	longestStreakDays: number;
+	longestGapDays: number;
+	averageGapDays: number;
+	visits: number;
+	days: number;
+	perDay: number;
+	firstVisit?: string;
 }
 
-export async function usagesByDay(): Promise<usagesByDayResponse> {
-	const res = await fetch(METRICS_API_URL + '/usagesByDay');
+export interface StatsHeatmap {
+	start: string;
+	end: string;
+	visits: number;
+	perDay: number;
+	counts: number[];
+}
+
+export interface StatsData {
+	timeZone: string;
+	generatedAt: string;
+	range: StatsRange;
+	rangeStart: string;
+	rangeEnd: string;
+
+	visits: number;
+	timedVisits: number;
+	withoutDuration: number;
+	overTwoHours: number;
+	perDay: number;
+
+	totalSeconds: number;
+	averageSeconds: number;
+	medianSeconds: number;
+	longestSeconds: number;
+	longestStart?: string;
+	shortestSeconds: number;
+	shortestStart?: string;
+
+	durationBuckets: StatsBucket[];
+
+	byHour: number[];
+	byWeekday: number[];
+	peakHour: number;
+	peakHourCount: number;
+	peakWeekday: number;
+	peakWeekdayCount: number;
+	weekdayPerDay: number;
+	weekendPerDay: number;
+
+	habit: StatsHabit;
+	heatmap: StatsHeatmap;
+}
+
+export async function getStats(range: StatsRange): Promise<StatsData> {
+	const params = new URLSearchParams({ range });
+	const res = await fetch(STATS_API_URL + '?' + params, { cache: 'no-store' });
 	if (!res.ok) {
 		throw new Error(`Response status: ${res.status}`);
 	}
 
-	const json = await res.json();
-
-	return {
-		usagesByDay: json.usagesByDay.map((u: any) => ({
-			date: u.date,
-			timesUsed: u.timesUsed
-		})),
-		leastUsagesInADay: json.leastUsagesInADay,
-		mostUsagesInADay: json.mostUsagesInADay
-	};
-}
-
-export class stats {
-	totalUsages: number = 0;
-	duration: durationStats = {
-		total: -1,
-		longest: {
-			id: '',
-			duration: -1,
-			startTime: new Date(),
-			endTime: new Date()
-		},
-		average: -1.0
-	};
-}
-
-export interface durationStats {
-	total: number;
-	longest: metric;
-	average: number;
-}
-
-export async function getStats(): Promise<stats> {
-	const res = await fetch(METRICS_API_URL + '/stats');
-	if (!res.ok) {
-		throw new Error(`Response status: ${res.status}`);
-	}
-
-	const json = await res.json();
-
-	json.stats.duration.longest.startTime = new Date(json.stats.duration.longest.startTime);
-	json.stats.duration.longest.endTime = new Date(json.stats.duration.longest.endTime);
-
-	return json.stats;
+	return res.json();
 }
 
 export interface timeSince {

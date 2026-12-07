@@ -31,13 +31,3 @@ type Pagination struct {
 	NextPage   *int  `json:"nextPage"`
 	PrevPage   *int  `json:"prevPage"`
 }
-
-type usagesByDayResponse struct {
-	UsagesByDay       []db.UsagesByDayMetric `json:"usagesByDay"`
-	LeastUsagesInADay int                    `json:"leastUsagesInADay"`
-	MostUsagesInADay  int                    `json:"mostUsagesInADay"`
-}
-
-type statsResponse struct {
-	Stats db.Stats `json:"stats"`
-}
