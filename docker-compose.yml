@@ -6,14 +6,19 @@ services:
     ports:
       - "3333:3333"
     develop:
-      watch: 
+      watch:
         - path: .
           action: rebuild
     env_file:
       - .env
   db:
-    image: mongo
+    image: mirror.gcr.io/library/mongo:latest
     restart: always
+    volumes:
+      - mongo-data:/data/db
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: password
+
+volumes:
+  mongo-data:
