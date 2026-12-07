@@ -1,14 +1,15 @@
 <script lang="ts">
 	import type { StatsHabit } from '$lib/utils';
 	import Card from '$lib/ui/Card.svelte';
-	import { formatDays, formatLongDate, formatNumber, formatPerDay } from './format';
+	import { formatDays, formatNumber, formatPerDay } from './format';
 
 	interface Props {
 		habit?: StatsHabit;
 		loading?: boolean;
+		period?: string;
 	}
 
-	let { habit, loading = false }: Props = $props();
+	let { habit, loading = false, period = '' }: Props = $props();
 
 	let items = $derived([
 		{
@@ -29,9 +30,7 @@
 			: `${formatNumber(habit.visits)} visits · ${formatPerDay(habit.perDay)} per day`
 	);
 
-	let sinceCaption = $derived(
-		loading || !habit ? '—' : `since ${formatLongDate(habit.firstVisit)}`
-	);
+	let periodCaption = $derived(loading ? '—' : period || '—');
 </script>
 
 <Card class="flex flex-col gap-3 p-3.5 lg:p-5">
@@ -53,6 +52,6 @@
 		class="flex flex-wrap items-center justify-between gap-2 text-[9px] leading-[11px] text-muted"
 	>
 		<p>{visitsCaption}</p>
-		<p>{sinceCaption}</p>
+		<p>{periodCaption}</p>
 	</div>
 </Card>

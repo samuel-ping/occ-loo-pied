@@ -238,8 +238,43 @@ func TestComputeHeatmap(t *testing.T) {
 	if heatmap.Visits != 2 {
 		t.Errorf("Visits = %d, want 2", heatmap.Visits)
 	}
-	if !almostEqual(heatmap.PerDay, 2.0/364.0) {
-		t.Errorf("PerDay = %v, want %v", heatmap.PerDay, 2.0/364.0)
+	if !almostEqual(heatmap.PerDay, 2.0/358.0) {
+		t.Errorf("PerDay = %v, want %v", heatmap.PerDay, 2.0/358.0)
+	}
+}
+
+func TestComputeRangeAppliesToHabitAndHeatmap(t *testing.T) {
+	loc := mustLocation(t)
+	now := mustTime(t, loc, "2026-12-06 14:32")
+
+	visits := []Visit{
+		{Start: mustTime(t, loc, "2026-11-06 12:00")},
+		{Start: mustTime(t, loc, "2026-11-07 12:00")},
+		{Start: mustTime(t, loc, "2026-11-30 12:00")},
+		{Start: mustTime(t, loc, "2026-12-06 12:00")},
+	}
+
+	result := Compute(visits, now, loc, Range7Days)
+	habit := result.Habit
+	heatmap := result.Heatmap
+
+	if habit.Visits != 2 || habit.Days != 7 {
+		t.Errorf("habit visits/days = %d/%d, want 2/7", habit.Visits, habit.Days)
+	}
+	if !almostEqual(habit.PerDay, 2.0/7.0) {
+		t.Errorf("habit PerDay = %v, want %v", habit.PerDay, 2.0/7.0)
+	}
+	if heatmap.Visits != 2 {
+		t.Errorf("heatmap Visits = %d, want 2", heatmap.Visits)
+	}
+	if heatmap.Start != "2026-11-29" || heatmap.End != "2026-12-12" {
+		t.Errorf("heatmap range = %s to %s, want 2026-11-29 to 2026-12-12", heatmap.Start, heatmap.End)
+	}
+	if len(heatmap.Counts) != 14 {
+		t.Fatalf("heatmap counts len = %d, want 14", len(heatmap.Counts))
+	}
+	if !almostEqual(heatmap.PerDay, 2.0/7.0) {
+		t.Errorf("heatmap PerDay = %v, want %v", heatmap.PerDay, 2.0/7.0)
 	}
 }
 
@@ -261,7 +296,10 @@ func TestComputeEmpty(t *testing.T) {
 	if len(result.ByHour) != 24 || len(result.ByWeekday) != 7 {
 		t.Errorf("rhythm lens = %d/%d, want 24/7", len(result.ByHour), len(result.ByWeekday))
 	}
-	if result.Heatmap.Counts == nil || len(result.Heatmap.Counts) != 364 {
-		t.Errorf("heatmap counts len = %d, want 364", len(result.Heatmap.Counts))
+	if result.Heatmap.Counts == nil || len(result.Heatmap.Counts) != 14 {
+		t.Errorf("heatmap counts len = %d, want 14", len(result.Heatmap.Counts))
+	}
+	if result.Heatmap.Start != "2026-11-29" || result.Heatmap.End != "2026-12-12" {
+		t.Errorf("heatmap range = %s to %s, want 2026-11-29 to 2026-12-12", result.Heatmap.Start, result.Heatmap.End)
 	}
 }

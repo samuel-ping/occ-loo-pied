@@ -15,9 +15,7 @@ const (
 	Range90Days = "90d"
 	RangeAll    = "all"
 
-	heatmapWeeks = 52
-	heatmapDays  = heatmapWeeks * 7
-	twoHours     = 2 * time.Hour
+	twoHours = 2 * time.Hour
 )
 
 // Visit is the subset of a stored metric needed for the stats calculations.
@@ -98,9 +96,8 @@ func NormalizeRange(value string) string {
 }
 
 // Compute compiles visits into the stats payload for the requested range. The
-// range only affects the headline, duration, and rhythm aggregates. Habit and
-// heatmap figures are always all-time/last-52-weeks so they stay stable while
-// the range control changes.
+// range applies to every aggregate, including streaks and the heatmap, so the
+// whole response reflects the selected window.
 func Compute(visits []Visit, now time.Time, loc *time.Location, rangeKey string) Result {
 	if loc == nil {
 		loc = time.UTC
@@ -158,8 +155,8 @@ func Compute(visits []Visit, now time.Time, loc *time.Location, rangeKey string)
 	result.WeekdayPerDay, result.WeekendPerDay = weekdayAverages(result.ByWeekday, rangeStart, rangeEnd)
 
 	compileDurations(&result, rangeVisits, loc)
-	result.Habit = compileHabit(clean, today, loc)
-	result.Heatmap = compileHeatmap(clean, today, loc)
+	result.Habit = compileHabit(rangeVisits, today, rangeStart, rangeEnd, loc)
+	result.Heatmap = compileHeatmap(rangeVisits, rangeStart, rangeEnd, loc)
 
 	return result
 }
@@ -295,8 +292,14 @@ func weekdayAverages(byWeekday []int, start, end time.Time) (float64, float64) {
 	return weekdayPerDay, weekendPerDay
 }
 
-func compileHabit(visits []Visit, today time.Time, loc *time.Location) Habit {
-	habit := Habit{Visits: len(visits)}
+func compileHabit(visits []Visit, today, rangeStart, rangeEnd time.Time, loc *time.Location) Habit {
+	habit := Habit{
+		Visits: len(visits),
+		Days:   daysInclusive(rangeStart, rangeEnd),
+	}
+	if habit.Days < 1 {
+		habit.Days = 1
+	}
 	if len(visits) == 0 {
 		return habit
 	}
@@ -315,10 +318,6 @@ func compileHabit(visits []Visit, today time.Time, loc *time.Location) Habit {
 
 	first := days[0]
 	habit.FirstVisit = formatDay(first)
-	habit.Days = daysInclusive(first, today)
-	if habit.Days < 1 {
-		habit.Days = 1
-	}
 	habit.PerDay = float64(len(visits)) / float64(habit.Days)
 
 	longestStreak := 1
@@ -366,20 +365,25 @@ func compileHabit(visits []Visit, today time.Time, loc *time.Location) Habit {
 	return habit
 }
 
-func compileHeatmap(visits []Visit, today time.Time, loc *time.Location) Heatmap {
-	weekStart := dayStart(today, loc)
-	weekStart = weekStart.AddDate(0, 0, -int(weekStart.Weekday()))
-	start := weekStart.AddDate(0, 0, -(heatmapWeeks-1)*7)
-	end := start.AddDate(0, 0, heatmapDays-1)
+func compileHeatmap(visits []Visit, rangeStart, rangeEnd time.Time, loc *time.Location) Heatmap {
+	start := dayStart(rangeStart, loc)
+	start = start.AddDate(0, 0, -int(start.Weekday()))
 
-	counts := make([]int, heatmapDays)
+	end := dayStart(rangeEnd, loc)
+	end = end.AddDate(0, 0, 6-int(end.Weekday()))
+
+	days := daysInclusive(start, end)
+	counts := make([]int, days)
+	from := dayStart(rangeStart, loc)
+	to := dayStart(rangeEnd, loc)
+
 	for _, visit := range visits {
 		day := dayStart(visit.Start, loc)
-		if day.Before(start) || day.After(end) {
+		if day.Before(from) || day.After(to) {
 			continue
 		}
 		index := daysInclusive(start, day) - 1
-		if index >= 0 && index < heatmapDays {
+		if index >= 0 && index < days {
 			counts[index]++
 		}
 	}
@@ -389,11 +393,16 @@ func compileHeatmap(visits []Visit, today time.Time, loc *time.Location) Heatmap
 		total += count
 	}
 
+	rangeDays := daysInclusive(from, to)
+	if rangeDays < 1 {
+		rangeDays = 1
+	}
+
 	return Heatmap{
 		Start:  formatDay(start),
 		End:    formatDay(end),
 		Visits: total,
-		PerDay: float64(total) / float64(heatmapDays),
+		PerDay: float64(total) / float64(rangeDays),
 		Counts: counts,
 	}
 }

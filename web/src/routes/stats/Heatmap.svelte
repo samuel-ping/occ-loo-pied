@@ -60,15 +60,16 @@
 	}
 
 	let maxCount = $derived(Math.max(1, ...(heatmap?.counts ?? [])));
+	let weekCount = $derived(heatmap ? Math.floor(heatmap.counts.length / 7) : 0);
 
 	let weeks = $derived.by(() => {
-		if (!heatmap) return [] as HeatWeek[];
+		if (!heatmap || weekCount === 0) return [] as HeatWeek[];
 
 		const start = parseDateOnly(heatmap.start);
 		const result: HeatWeek[] = [];
 		let previousMonth = -1;
 
-		for (let weekIndex = 0; weekIndex < 52; weekIndex++) {
+		for (let weekIndex = 0; weekIndex < weekCount; weekIndex++) {
 			const weekStart = new Date(start.getTime() + weekIndex * 7 * 86_400_000);
 			const month = weekStart.getUTCMonth();
 			const monthLabel = month === previousMonth ? '' : MONTHS[month];
@@ -110,41 +111,43 @@
 
 <Card class="p-3.5 lg:p-5">
 	{#if weeks.length > 0}
-		<div
-			class="ml-[20px] flex gap-px text-[7px] leading-none text-muted lg:ml-[36px] lg:gap-[3px] lg:text-[9px]"
-		>
-			{#each weeks as week (week.key)}
-				<span class="min-w-0 flex-1 whitespace-nowrap">{week.monthLabel}</span>
-			{/each}
-		</div>
+		<div class="heatmap-scroll" style="--weeks: {weeks.length}">
+			<div class="heatmap-inner">
+				<div
+					class="heatmap-months pl-[20px] text-[7px] leading-none text-muted lg:pl-[36px] lg:text-[9px]"
+				>
+					{#each weeks as week (week.key)}
+						<span class="whitespace-nowrap">{week.monthLabel}</span>
+					{/each}
+				</div>
 
-		<div class="mt-2 flex gap-1">
-			<div
-				class="grid w-4 shrink-0 grid-rows-7 gap-[0.55px] text-[7px] leading-none text-muted lg:w-7 lg:gap-[3px] lg:text-[9px]"
-			>
-				<span></span>
-				<span class="flex items-center">Mon</span>
-				<span></span>
-				<span class="flex items-center">Wed</span>
-				<span></span>
-				<span class="flex items-center">Fri</span>
-				<span></span>
-			</div>
+				<div class="mt-2 flex gap-1">
+					<div
+						class="grid w-4 shrink-0 grid-rows-7 gap-[0.55px] text-[7px] leading-none text-muted lg:w-7 lg:gap-[3px] lg:text-[9px]"
+					>
+						<span></span>
+						<span class="flex items-center">Mon</span>
+						<span></span>
+						<span class="flex items-center">Wed</span>
+						<span></span>
+						<span class="flex items-center">Fri</span>
+						<span></span>
+					</div>
 
-			<div class="flex min-w-0 flex-1 gap-[0.55px] lg:gap-[3px]">
-				{#each weeks as week (week.key)}
-					<div class="flex min-w-0 flex-1 flex-col gap-[0.55px] lg:gap-[3px]">
-						{#each week.cells as cell (cell.date)}
-							<div
-								class="aspect-square w-full rounded-[1.5px] {levelClass(
-									cell.level
-								)} lg:rounded-[2px]"
-								title={cell.title}
-								aria-label={cell.title}
-							></div>
+					<div class="heatmap-grid">
+						{#each weeks as week (week.key)}
+							{#each week.cells as cell (cell.date)}
+								<div
+									class="aspect-square w-full rounded-[1.5px] {levelClass(
+										cell.level
+									)} lg:rounded-[2px]"
+									title={cell.title}
+									aria-label={cell.title}
+								></div>
+							{/each}
 						{/each}
 					</div>
-				{/each}
+				</div>
 			</div>
 		</div>
 
@@ -164,3 +167,48 @@
 		<div class="h-[72px] animate-pulse rounded-[14px] bg-porcelain"></div>
 	{/if}
 </Card>
+
+<style>
+	.heatmap-scroll {
+		container-type: inline-size;
+		--heat-gap: 0.55px;
+		--heat-offset: 20px;
+		--heat-cell: clamp(
+			4.5px,
+			calc((100cqw - var(--heat-offset) - (var(--weeks) - 1) * var(--heat-gap)) / var(--weeks)),
+			18px
+		);
+		overflow-x: auto;
+	}
+
+	.heatmap-inner {
+		width: max-content;
+		max-width: 100%;
+		margin-inline: auto;
+	}
+
+	.heatmap-months,
+	.heatmap-grid {
+		display: grid;
+		grid-template-columns: repeat(var(--weeks), var(--heat-cell));
+		gap: var(--heat-gap);
+		width: max-content;
+	}
+
+	.heatmap-grid {
+		grid-template-rows: repeat(7, var(--heat-cell));
+		grid-auto-flow: column;
+	}
+
+	@media (min-width: 1024px) {
+		.heatmap-scroll {
+			--heat-gap: 3px;
+			--heat-offset: 36px;
+			--heat-cell: clamp(
+				7px,
+				calc((100cqw - var(--heat-offset) - (var(--weeks) - 1) * var(--heat-gap)) / var(--weeks)),
+				28px
+			);
+		}
+	}
+</style>

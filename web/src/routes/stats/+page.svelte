@@ -18,6 +18,7 @@
 	import {
 		formatClock,
 		formatDurationSeconds,
+		formatLongDate,
 		formatNumber,
 		formatPerDay,
 		formatRange,
@@ -78,11 +79,25 @@
 	});
 
 	let habitCaption = $derived(
-		statsData ? `All time · ${formatNumber(statsData.habit.days)} days` : 'All time'
+		statsData
+			? statsData.range === 'all'
+				? `All time · ${formatNumber(statsData.habit.days)} days`
+				: rangeCaption(range)
+			: rangeCaption(range)
+	);
+
+	let habitPeriod = $derived(
+		!statsData
+			? '—'
+			: statsData.range === 'all'
+				? `since ${formatLongDate(statsData.habit.firstVisit)}`
+				: `${formatNumber(statsData.habit.days)} days`
 	);
 
 	let heatmapCaption = $derived(
-		statsData ? `Last 52 weeks · ${formatPerDay(statsData.heatmap.perDay)} / day` : 'Last 52 weeks'
+		statsData
+			? `${rangeCaption(range)} · ${formatPerDay(statsData.heatmap.perDay)} / day`
+			: rangeCaption(range)
 	);
 
 	let rhythmCaption = $derived(`Start times · ${timeZone}`);
@@ -270,7 +285,7 @@
 	<section class="flex flex-col gap-2.5" aria-labelledby="habit-heading">
 		<SectionHeader id="habit-heading" title="Streaks & gaps" caption={habitCaption} />
 
-		<HabitCard habit={statsData?.habit} loading={initialLoading} />
+		<HabitCard habit={statsData?.habit} loading={initialLoading} period={habitPeriod} />
 	</section>
 
 	<section class="flex flex-col gap-2.5" aria-labelledby="heatmap-heading">
