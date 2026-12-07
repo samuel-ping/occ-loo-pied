@@ -14,12 +14,12 @@
 
 	onMount(() => {
 		timeSince = Utils.timeSince(occupiedStartTime);
-	});
 
-	onMount(() => {
-		setInterval(() => {
+		const id = setInterval(() => {
 			timeSince = Utils.timeSince(occupiedStartTime);
 		}, ONE_SECOND);
+
+		return () => clearInterval(id);
 	});
 </script>
 

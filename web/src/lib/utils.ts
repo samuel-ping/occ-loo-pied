@@ -6,7 +6,7 @@ interface occupiedResponse {
 }
 
 export async function getOccupied(): Promise<occupiedResponse> {
-	const res = await fetch(OCCUPIED_API_URL);
+	const res = await fetch(OCCUPIED_API_URL, { cache: 'no-store' });
 	if (!res.ok) {
 		throw new Error(`Response status: ${res.status}`);
 	}
@@ -14,7 +14,7 @@ export async function getOccupied(): Promise<occupiedResponse> {
 	const json = await res.json();
 	return {
 		occupied: json.occupied,
-		occupiedStartTime: new Date(json.occupiedStartTime)
+		occupiedStartTime: json.occupiedStartTime ? new Date(json.occupiedStartTime) : undefined
 	};
 }
 
@@ -27,7 +27,7 @@ export async function toggleOccupied(occupied: boolean): Promise<occupiedRespons
 	const json = await res.json();
 	return {
 		occupied: json.occupied,
-		occupiedStartTime: new Date(json.occupiedStartTime)
+		occupiedStartTime: json.occupiedStartTime ? new Date(json.occupiedStartTime) : undefined
 	};
 }
 
@@ -177,17 +177,14 @@ export interface timeSince {
  * @returns the amount of time since the input date in hours, minutes, and seconds
  */
 export function timeSince(thenDate: Date): timeSince {
-	let now: number = Date.now();
-	let then: number = thenDate.getTime();
-
-	let timeSinceMs = now - then;
-	let timeSinceDate = new Date(timeSinceMs);
+	const elapsedMs = Math.max(0, Date.now() - thenDate.getTime());
+	const totalSeconds = Math.floor(elapsedMs / 1000);
 
 	return {
-		hours: timeSinceDate.getUTCHours(),
-		minutes: timeSinceDate.getMinutes(),
-		seconds: timeSinceDate.getSeconds(),
-		milliseconds: timeSinceDate.getUTCMilliseconds() // usually isn't used
+		hours: Math.floor(totalSeconds / 3600),
+		minutes: Math.floor(totalSeconds / 60) % 60,
+		seconds: totalSeconds % 60,
+		milliseconds: Math.floor(elapsedMs) % 1000 // usually isn't used
 	};
 }
 
