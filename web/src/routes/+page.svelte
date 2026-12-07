@@ -8,38 +8,60 @@
 
 	let isLoadingInitialState: boolean = $state(true);
 	let occupied: boolean = $state(false);
-	let occupiedStartTime: Date = $state(new Date());
+	let occupiedStartTime: Date | undefined = $state(undefined);
 
-	async function toggleOccupied() {
-		let data = await Utils.toggleOccupied(occupied);
+	function applyOccupied(data: { occupied: boolean; occupiedStartTime?: Date }) {
+		if (
+			occupied === data.occupied &&
+			occupiedStartTime?.getTime() === data.occupiedStartTime?.getTime()
+		) {
+			return;
+		}
+
 		occupied = data.occupied;
-		occupiedStartTime = data.occupiedStartTime ? data.occupiedStartTime : new Date();
+		occupiedStartTime = data.occupiedStartTime;
 	}
 
-	onMount(async () => {
-		let data = await Utils.getOccupied();
-		if (
-			occupied != data.occupied ||
-			occupiedStartTime.getTime() != data.occupiedStartTime?.getTime()
-		) {
-			occupied = data.occupied;
-			occupiedStartTime = data.occupiedStartTime ? data.occupiedStartTime : new Date();
+	async function toggleOccupied() {
+		try {
+			applyOccupied(await Utils.toggleOccupied(occupied));
+		} catch (error) {
+			console.error('Failed to toggle occupancy', error);
 		}
-		isLoadingInitialState = false;
-	});
+	}
 
 	onMount(() => {
-		// Poll server every second
-		setInterval(async () => {
-			let data = await Utils.getOccupied();
-			if (
-				occupied != data.occupied ||
-				occupiedStartTime.getTime() != data.occupiedStartTime?.getTime()
-			) {
-				occupied = data.occupied;
-				occupiedStartTime = data.occupiedStartTime ? data.occupiedStartTime : new Date();
+		let cancelled = false;
+		let errorLogged = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+
+		async function poll(isInitial: boolean) {
+			try {
+				let data = await Utils.getOccupied();
+				if (cancelled) return;
+
+				errorLogged = false;
+				applyOccupied(data);
+			} catch (error) {
+				if (!cancelled && !errorLogged) {
+					console.error('Failed to fetch occupancy', error);
+					errorLogged = true;
+				}
+			} finally {
+				if (isInitial && !cancelled) isLoadingInitialState = false;
 			}
-		}, ONE_SECOND);
+
+			if (!cancelled) {
+				timer = setTimeout(() => poll(false), ONE_SECOND);
+			}
+		}
+
+		poll(true);
+
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
 	});
 </script>
 

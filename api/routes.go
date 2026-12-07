@@ -17,7 +17,7 @@ func SetupRoutes(mux *http.ServeMux, mongoClient *db.MongoClient, notificationCl
 		getMetricsHandler(w, r, mongoClient)
 	})
 
-	mux.HandleFunc("GET /api/metrics/stats", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
 		getStatsHandler(w, r, mongoClient)
 	})
 
@@ -25,12 +25,12 @@ func SetupRoutes(mux *http.ServeMux, mongoClient *db.MongoClient, notificationCl
 		deleteMetricHandler(w, r, mongoClient)
 	})
 
-	mux.HandleFunc("DELETE /api/metrics/{id}/endTimeAndDuration", func(w http.ResponseWriter, r *http.Request) {
-		clearMetricEndTimeAndDurationHandler(w, r, mongoClient)
+	mux.HandleFunc("POST /api/metrics/{id}/review", func(w http.ResponseWriter, r *http.Request) {
+		reviewMetricHandler(w, r, mongoClient)
 	})
 
-	mux.HandleFunc("GET /api/metrics/usagesByDay", func(w http.ResponseWriter, r *http.Request) {
-		usagesByDayHandler(w, r, mongoClient)
+	mux.HandleFunc("DELETE /api/metrics/{id}/endTimeAndDuration", func(w http.ResponseWriter, r *http.Request) {
+		clearMetricEndTimeAndDurationHandler(w, r, mongoClient)
 	})
 
 	mux.Handle("GET /", homeHandler())

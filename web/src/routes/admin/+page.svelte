@@ -1,104 +1,548 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 
-	import Toggle from '$lib/Toggle.svelte';
 	import * as Utils from '$lib/utils';
-	import Table from './Table.svelte';
 	import { ONE_SECOND } from '$lib/constants';
+	import { formatElapsed } from '$lib/format';
+	import Card from '$lib/ui/Card.svelte';
+	import ErrorBanner from '$lib/ui/ErrorBanner.svelte';
+	import OccupancyPill from '$lib/ui/OccupancyPill.svelte';
+	import PageFooter from '$lib/ui/PageFooter.svelte';
+	import PageHeader from '$lib/ui/PageHeader.svelte';
+	import PageShell from '$lib/ui/PageShell.svelte';
+	import PillButton from '$lib/ui/PillButton.svelte';
+	import SectionHeader from '$lib/ui/SectionHeader.svelte';
+	import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
+	import {
+		formatRelativeTime,
+		formatShortDate,
+		formatTime,
+		formatUpdated,
+		PAGE_SIZE,
+		TWO_HOURS_NS,
+		timeZoneLabel
+	} from './format';
+	import OverrideToggle from './OverrideToggle.svelte';
+	import ReviewQueue from './ReviewQueue.svelte';
+	import Table from './Table.svelte';
+	import type { AdminRecord, DerivedStatus, RecordFilter } from './types';
+
+	const METRICS_BATCH_SIZE = 500;
 
 	let occupied: boolean = $state(false);
-	let metrics: Utils.metric[] = $state([]);
-	let pagination: Utils.pagination = $state(new Utils.pagination());
+	let occupiedStartTime: Date | undefined = $state(undefined);
+	let rawMetrics: Utils.metric[] = $state([]);
+	let totalRecords: number = $state(0);
+	let now: Date = $state(new Date());
+	let lastUpdated: Date | undefined = $state(undefined);
+	let timeZone: string = $state('America/New_York');
+
+	let isLoading: boolean = $state(true);
+	let refreshing: boolean = $state(false);
+	let toggling: boolean = $state(false);
+	let busyId: string = $state('');
+	let errorMessage: string = $state('');
+	let filter: RecordFilter = $state('all');
 	let page: number = $state(1);
-	let itemsPerPage: number = $state(20);
-	let itemRangeLower: number = $derived((page - 1) * itemsPerPage + 1);
-	let itemRangeHigher: number = $derived(
-		Math.min(itemRangeLower + itemsPerPage, pagination.totalItems)
-	);
+	let highlightedId: string = $state('');
 
-	async function toggleOccupied() {
-		let occupiedData = await Utils.toggleOccupied(occupied);
-		occupied = occupiedData.occupied;
+	let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
-		let metricsData = await Utils.getMetrics(page, itemsPerPage);
-		metrics = metricsData.metrics;
-		pagination = metricsData.pagination;
+	function resolveStatus(metric: Utils.metric): DerivedStatus {
+		if (metric.status === 'cleared') return 'cleared';
+
+		if (!metric.endTime) {
+			if (metric.status === 'open') return 'open';
+			if (metric.duration != null && metric.duration > 0) return 'open';
+			return 'cleared';
+		}
+
+		if (metric.status === 'open') return 'open';
+		if ((metric.duration ?? 0) > TWO_HOURS_NS && !metric.reviewedAt) return 'needs_review';
+		return 'closed';
 	}
 
-	onMount(async () => {
-		let occupiedData = await Utils.getOccupied();
-		if (occupied != occupiedData.occupied) {
-			occupied = occupiedData.occupied;
+	function applyOccupied(data: { occupied: boolean; occupiedStartTime?: Date }) {
+		if (
+			occupied === data.occupied &&
+			occupiedStartTime?.getTime() === data.occupiedStartTime?.getTime()
+		) {
+			return;
+		}
 
-			let metricsData = await Utils.getMetrics(page, itemsPerPage);
-			metrics = metricsData.metrics;
-			pagination = metricsData.pagination;
+		occupied = data.occupied;
+		occupiedStartTime = data.occupiedStartTime;
+	}
+
+	let persistedOpen = $derived(
+		rawMetrics
+			.map((metric) => ({ metric, status: resolveStatus(metric) }))
+			.filter((entry) => entry.status === 'open')
+	);
+
+	let currentSession: AdminRecord | undefined = $derived.by(() => {
+		if (!occupied || !occupiedStartTime) return undefined;
+
+		const alreadyPersisted = persistedOpen.some(
+			(entry) => Math.abs(entry.metric.startTime.getTime() - occupiedStartTime!.getTime()) < 5000
+		);
+		if (alreadyPersisted) return undefined;
+
+		return {
+			id: 'current',
+			startTime: occupiedStartTime,
+			status: 'open',
+			isCurrent: true
+		};
+	});
+
+	let records: AdminRecord[] = $derived.by(() => {
+		const resolved: AdminRecord[] = rawMetrics.map((metric) => ({
+			id: metric.id,
+			startTime: metric.startTime,
+			endTime: metric.endTime,
+			duration: metric.duration,
+			status: resolveStatus(metric),
+			reviewedAt: metric.reviewedAt
+		}));
+
+		if (currentSession) resolved.push(currentSession);
+
+		return resolved.sort((a, b) => b.startTime.getTime() - a.startTime.getTime());
+	});
+
+	let reviewRecords = $derived(records.filter((record) => record.status === 'needs_review'));
+	let openRecords = $derived(records.filter((record) => record.status === 'open'));
+	let recordsTotal = $derived(totalRecords + (currentSession ? 1 : 0));
+
+	let filteredRecords = $derived.by(() => {
+		if (filter === 'needs_review') {
+			return records.filter((record) => record.status === 'needs_review');
+		}
+		if (filter === 'open') {
+			return records.filter((record) => record.status === 'open');
+		}
+		return records;
+	});
+
+	let filterItems = $derived([
+		{ value: 'all', label: 'All' },
+		{
+			value: 'needs_review',
+			label: 'Needs review',
+			count: reviewRecords.length,
+			countTone: 'danger' as const
+		},
+		{ value: 'open', label: 'Open', count: openRecords.length, countTone: 'glaze' as const }
+	]);
+
+	let totalPages = $derived(Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE)));
+	let pageRecords = $derived(
+		filteredRecords.slice((page - 1) * PAGE_SIZE, (page - 1) * PAGE_SIZE + PAGE_SIZE)
+	);
+	let itemRangeLower = $derived(filteredRecords.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1);
+	let itemRangeHigher = $derived(
+		filteredRecords.length === 0 ? 0 : Math.min(page * PAGE_SIZE, filteredRecords.length)
+	);
+	let lastEntry = $derived(records[0]);
+	let liveOccupiedDuration = $derived.by(() => {
+		const start = occupiedStartTime;
+		if (!occupied || !start) return '';
+		return formatElapsed(now.getTime() - start.getTime());
+	});
+
+	$effect(() => {
+		if (page > totalPages) {
+			page = totalPages;
 		}
 	});
 
-	onMount(() => {
-		// Poll server every second
-		setInterval(async () => {
-			let occupiedData = await Utils.getOccupied();
-			if (occupied != occupiedData.occupied) {
-				occupied = occupiedData.occupied;
+	function setFilter(next: RecordFilter) {
+		filter = next;
+		page = 1;
+	}
+
+	function changePage(next: number) {
+		if (next < 1 || next > totalPages) return;
+		page = next;
+	}
+
+	async function loadMetrics() {
+		const first = await Utils.getMetrics(1, METRICS_BATCH_SIZE);
+		const allMetrics = [...first.metrics];
+
+		if (first.pagination.totalPages > 1) {
+			const additionalPages = await Promise.all(
+				Array.from({ length: first.pagination.totalPages - 1 }, (_, index) =>
+					Utils.getMetrics(index + 2, METRICS_BATCH_SIZE)
+				)
+			);
+			for (const result of additionalPages) {
+				allMetrics.push(...result.metrics);
 			}
-		}, ONE_SECOND);
+		}
+
+		rawMetrics = allMetrics;
+		totalRecords = first.pagination.totalItems;
+	}
+
+	async function refreshAll(showLoading = false) {
+		if (showLoading) isLoading = true;
+		refreshing = true;
+
+		try {
+			const [occupiedData] = await Promise.all([Utils.getOccupied(), loadMetrics()]);
+			applyOccupied(occupiedData);
+			lastUpdated = new Date();
+			now = new Date();
+			errorMessage = '';
+		} catch (error) {
+			console.error('Failed to load admin data', error);
+			errorMessage = 'Could not load the latest occupancy data.';
+		} finally {
+			isLoading = false;
+			refreshing = false;
+		}
+	}
+
+	async function handleToggle() {
+		if (toggling) return;
+
+		toggling = true;
+		try {
+			const data = await Utils.setOccupied(!occupied);
+			applyOccupied(data);
+			lastUpdated = new Date();
+			await loadMetrics();
+			errorMessage = '';
+		} catch (error) {
+			console.error('Failed to update occupancy', error);
+			errorMessage = 'Could not update the occupancy override.';
+		} finally {
+			toggling = false;
+		}
+	}
+
+	async function handleReview(id: string, confirmed: boolean) {
+		busyId = id;
+		try {
+			await Utils.reviewMetric(id, confirmed);
+			await loadMetrics();
+			lastUpdated = new Date();
+			errorMessage = '';
+		} catch (error) {
+			console.error('Failed to review metric', error);
+			errorMessage = 'Could not save the review decision.';
+		} finally {
+			busyId = '';
+		}
+	}
+
+	async function handleCloseNow(record: AdminRecord) {
+		if (!record.isCurrent) return;
+
+		busyId = record.id;
+		try {
+			const data = await Utils.setOccupied(false);
+			applyOccupied(data);
+			lastUpdated = new Date();
+			await loadMetrics();
+			errorMessage = '';
+		} catch (error) {
+			console.error('Failed to close the open session', error);
+			errorMessage = 'Could not close the open session.';
+		} finally {
+			busyId = '';
+		}
+	}
+
+	async function handleClear(id: string) {
+		busyId = id;
+		try {
+			await Utils.clearMetricEndTimeAndDuration(id);
+			await loadMetrics();
+			lastUpdated = new Date();
+			errorMessage = '';
+		} catch (error) {
+			console.error('Failed to clear metric times', error);
+			errorMessage = 'Could not clear this record.';
+		} finally {
+			busyId = '';
+		}
+	}
+
+	async function handleDelete(id: string) {
+		busyId = id;
+		try {
+			await Utils.deleteMetric(id);
+			await loadMetrics();
+			lastUpdated = new Date();
+			errorMessage = '';
+		} catch (error) {
+			console.error('Failed to delete metric', error);
+			errorMessage = 'Could not delete this record.';
+		} finally {
+			busyId = '';
+		}
+	}
+
+	function focusReview(record: AdminRecord) {
+		highlightedId = record.id;
+		clearTimeout(highlightTimer);
+
+		document
+			.getElementById(`review-${record.id}`)
+			?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+		highlightTimer = setTimeout(() => {
+			if (highlightedId === record.id) highlightedId = '';
+		}, 2400);
+	}
+
+	onMount(() => {
+		let cancelled = false;
+		let pollTimer: ReturnType<typeof setTimeout> | undefined;
+		let pollErrorLogged = false;
+		let wasOccupied = false;
+
+		timeZone = timeZoneLabel();
+
+		async function tick() {
+			if (cancelled) return;
+			now = new Date();
+
+			if (!toggling) {
+				try {
+					const data = await Utils.getOccupied();
+					if (cancelled) return;
+
+					const closedSinceLastPoll = wasOccupied && !data.occupied;
+					applyOccupied(data);
+					lastUpdated = new Date();
+					wasOccupied = data.occupied;
+					pollErrorLogged = false;
+
+					if (closedSinceLastPoll) {
+						try {
+							await loadMetrics();
+						} catch (error) {
+							console.error('Failed to refresh metrics after a session closed', error);
+						}
+					}
+				} catch (error) {
+					if (!cancelled && !pollErrorLogged) {
+						console.error('Failed to poll occupancy', error);
+						pollErrorLogged = true;
+					}
+				}
+			}
+
+			if (!cancelled) {
+				pollTimer = setTimeout(tick, ONE_SECOND);
+			}
+		}
+
+		async function start() {
+			await refreshAll(true);
+			if (cancelled) return;
+
+			now = new Date();
+			wasOccupied = occupied;
+			pollTimer = setTimeout(tick, ONE_SECOND);
+		}
+
+		void start();
+
+		return () => {
+			cancelled = true;
+			clearTimeout(pollTimer);
+		};
 	});
 
-	onMount(async () => {
-		let data = await Utils.getMetrics(page, itemsPerPage);
-		metrics = data.metrics;
-		pagination = data.pagination;
+	onDestroy(() => {
+		clearTimeout(highlightTimer);
 	});
-
-	async function refreshTable() {
-		let data = await Utils.getMetrics(page, itemsPerPage);
-		metrics = data.metrics;
-		pagination = data.pagination;
-	}
-
-	async function deleteMetric(id: string) {
-		await Utils.deleteMetric(id);
-
-		// refresh state
-		let data = await Utils.getMetrics(page, itemsPerPage);
-		metrics = data.metrics;
-		pagination = data.pagination;
-	}
-
-	async function clearMetricEndTimeAndDuration(id: string) {
-		await Utils.clearMetricEndTimeAndDuration(id);
-
-		// refresh state
-		let data = await Utils.getMetrics(page, itemsPerPage);
-		metrics = data.metrics;
-		pagination = data.pagination;
-	}
-
-	async function changePage(changeTo: number) {
-		page = changeTo;
-		let data = await Utils.getMetrics(changeTo, itemsPerPage);
-		metrics = data.metrics;
-		pagination = data.pagination;
-	}
 </script>
 
-<div class="flex h-full w-full flex-col gap-4">
-	<h1 class="text-xl font-bold">Admin</h1>
-	<span>
-		Toggle override: <Toggle disabled={false} checked={occupied} onToggle={toggleOccupied} />
-	</span>
-	<Table
-		{metrics}
-		onRefresh={refreshTable}
-		onClearEndTimeAndDuration={clearMetricEndTimeAndDuration}
-		onDelete={deleteMetric}
-		onPageChange={changePage}
-		totalItems={pagination.totalItems}
-		{itemRangeLower}
-		{itemRangeHigher}
-		nextPage={pagination.nextPage}
-		prevPage={pagination.prevPage}
+{#snippet headerActions()}
+	<OccupancyPill {occupied} startTime={occupiedStartTime} {now} />
+{/snippet}
+
+<PageShell class="flex flex-col gap-[22px] lg:gap-7" busy={isLoading}>
+	<PageHeader
+		eyebrow="OCC-LOO-PIED · ADMIN"
+		title="Admin"
+		subtitle="Occupancy records and review."
+		meta={`Updated ${formatUpdated(lastUpdated)} · ${timeZone}`}
+		actions={headerActions}
 	/>
-</div>
+
+	{#if errorMessage}
+		<ErrorBanner message={errorMessage} onRetry={() => refreshAll(false)} />
+	{/if}
+
+	<section aria-label="Occupancy override">
+		<Card
+			class="flex min-h-[88px] flex-col gap-4 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:py-0"
+		>
+			<div class="flex items-center gap-3.5">
+				<span
+					class="flex size-8 shrink-0 items-center justify-center rounded-full {occupied
+						? 'bg-danger-soft'
+						: 'bg-cleared-soft'}"
+				>
+					<span class="size-2.5 rounded-full {occupied ? 'bg-danger' : 'bg-muted'}"></span>
+				</span>
+				<div>
+					<p class="text-[9.5px] font-medium uppercase leading-[11px] tracking-[1.4px] text-muted">
+						Bathroom
+					</p>
+					<div class="mt-0.5 flex items-center gap-2">
+						<p class="text-[18px] font-semibold leading-[22px] text-ink">
+							{occupied ? 'Occupied' : 'Available'}
+						</p>
+						{#if occupied && liveOccupiedDuration}
+							<p class="text-[12px] tabular-nums leading-4 text-muted">{liveOccupiedDuration}</p>
+						{/if}
+					</div>
+					<p class="mt-0.5 text-[10.5px] leading-[13px] text-muted">
+						{occupied && occupiedStartTime
+							? `Door closed since ${formatTime(occupiedStartTime)}`
+							: 'No active session'}
+					</p>
+				</div>
+			</div>
+
+			<div class="flex items-center gap-5 sm:justify-end">
+				<span class="hidden h-10 w-px bg-line sm:block"></span>
+				<div class="text-left sm:text-right">
+					<p class="text-[11.5px] font-semibold leading-[14px] text-ink">Manual override</p>
+					<p class="mt-0.5 text-[10.5px] leading-[13px] text-muted">
+						Overrides the physical button
+					</p>
+				</div>
+				<OverrideToggle checked={occupied} disabled={toggling} onToggle={handleToggle} />
+			</div>
+		</Card>
+	</section>
+
+	<section aria-label="Summary">
+		<Card class="grid grid-cols-2 overflow-hidden md:flex">
+			<div class="px-6 py-6 md:flex-1">
+				<p class="text-[9.5px] font-medium uppercase leading-[11px] tracking-[1.4px] text-muted">
+					Needs review
+				</p>
+				<p
+					class="mt-0.5 whitespace-nowrap font-display text-[28px] font-semibold leading-8 min-[900px]:text-[32px] min-[900px]:leading-9 {reviewRecords.length >
+					0
+						? 'text-danger'
+						: 'text-ink'}"
+				>
+					{isLoading ? '—' : reviewRecords.length}
+				</p>
+				<p class="mt-0.5 text-[10.5px] leading-[13px] text-muted">Sessions over 2 hours</p>
+			</div>
+			<div class="border-l border-line px-6 py-6 md:flex-1">
+				<p class="text-[9.5px] font-medium uppercase leading-[11px] tracking-[1.4px] text-muted">
+					Open sessions
+				</p>
+				<p
+					class="mt-0.5 whitespace-nowrap font-display text-[28px] font-semibold leading-8 text-ink min-[900px]:text-[32px] min-[900px]:leading-9"
+				>
+					{isLoading ? '—' : openRecords.length}
+				</p>
+				<p class="mt-0.5 text-[10.5px] leading-[13px] text-muted">Occupied now</p>
+			</div>
+			<div class="border-t border-line px-6 py-6 md:flex-1 md:border-l md:border-t-0">
+				<p class="text-[9.5px] font-medium uppercase leading-[11px] tracking-[1.4px] text-muted">
+					Records
+				</p>
+				<p
+					class="mt-0.5 whitespace-nowrap font-display text-[28px] font-semibold leading-8 text-ink min-[900px]:text-[32px] min-[900px]:leading-9"
+				>
+					{isLoading ? '—' : recordsTotal}
+				</p>
+				<p class="mt-0.5 text-[10.5px] leading-[13px] text-muted">All time</p>
+			</div>
+			<div class="border-l border-t border-line px-6 py-6 md:flex-1 md:border-t-0">
+				<p class="text-[9.5px] font-medium uppercase leading-[11px] tracking-[1.4px] text-muted">
+					Last entry
+				</p>
+				<p
+					class="mt-0.5 whitespace-nowrap font-display text-[28px] font-semibold leading-8 text-ink min-[900px]:text-[32px] min-[900px]:leading-9"
+				>
+					{lastEntry ? formatRelativeTime(lastEntry.startTime, now) : '—'}
+				</p>
+				<p class="mt-0.5 text-[10.5px] leading-[13px] text-muted">
+					{lastEntry
+						? `${formatShortDate(lastEntry.startTime)} · ${formatTime(lastEntry.startTime)}`
+						: 'No records'}
+				</p>
+			</div>
+		</Card>
+	</section>
+
+	{#if reviewRecords.length > 0}
+		<section class="flex flex-col gap-2.5" aria-labelledby="review-heading">
+			<SectionHeader
+				id="review-heading"
+				title="Needs review"
+				count={reviewRecords.length}
+				caption="Sessions longer than 2 hours"
+			/>
+
+			<ReviewQueue
+				items={reviewRecords}
+				{busyId}
+				{highlightedId}
+				onConfirm={(id) => handleReview(id, true)}
+				onDeny={(id) => handleReview(id, false)}
+			/>
+		</section>
+	{/if}
+
+	<section class="flex flex-col gap-2.5" aria-labelledby="records-heading">
+		{#snippet recordsActions()}
+			<div class="flex flex-wrap items-center gap-3">
+				<SegmentedControl
+					items={filterItems}
+					value={filter}
+					ariaLabel="Filter records"
+					onSelect={(value) => setFilter(value as RecordFilter)}
+				/>
+				<PillButton size="sm" disabled={refreshing} onclick={() => refreshAll(false)}>
+					Refresh
+				</PillButton>
+			</div>
+		{/snippet}
+
+		<SectionHeader
+			id="records-heading"
+			title="Records"
+			meta={`${isLoading ? '—' : recordsTotal} total`}
+			actions={recordsActions}
+		/>
+
+		<Table
+			records={pageRecords}
+			totalItems={filteredRecords.length}
+			{itemRangeLower}
+			{itemRangeHigher}
+			{page}
+			{totalPages}
+			{now}
+			loading={isLoading}
+			{busyId}
+			onPageChange={changePage}
+			onReview={focusReview}
+			onCloseNow={handleCloseNow}
+			onClear={handleClear}
+			onDelete={handleDelete}
+		/>
+	</section>
+
+	<PageFooter
+		label="OCC-LOO-PIED · ADMIN"
+		meta={`Updated ${formatUpdated(lastUpdated)} · ${timeZone}`}
+	/>
+</PageShell>

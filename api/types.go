@@ -15,6 +15,10 @@ type setOccupiedRequest struct {
 	Occupied bool `json:"occupied"`
 }
 
+type reviewMetricRequest struct {
+	Confirmed bool `json:"confirmed"`
+}
+
 type getMetricsResponse struct {
 	Metrics    []db.Metric `json:"metrics"`
 	Pagination Pagination  `json:"pagination"`
@@ -26,14 +30,4 @@ type Pagination struct {
 	TotalPages int   `json:"totalPages"`
 	NextPage   *int  `json:"nextPage"`
 	PrevPage   *int  `json:"prevPage"`
-}
-
-type usagesByDayResponse struct {
-	UsagesByDay       []db.UsagesByDayMetric `json:"usagesByDay"`
-	LeastUsagesInADay int                    `json:"leastUsagesInADay"`
-	MostUsagesInADay  int                    `json:"mostUsagesInADay"`
-}
-
-type statsResponse struct {
-	Stats db.Stats `json:"stats"`
 }

@@ -1,4 +1,4 @@
-import { OCCUPIED_API_URL, METRICS_API_URL } from './constants';
+import { OCCUPIED_API_URL, METRICS_API_URL, STATS_API_URL } from './constants';
 
 interface occupiedResponse {
 	occupied: boolean;
@@ -6,7 +6,7 @@ interface occupiedResponse {
 }
 
 export async function getOccupied(): Promise<occupiedResponse> {
-	const res = await fetch(OCCUPIED_API_URL);
+	const res = await fetch(OCCUPIED_API_URL, { cache: 'no-store' });
 	if (!res.ok) {
 		throw new Error(`Response status: ${res.status}`);
 	}
@@ -14,21 +14,29 @@ export async function getOccupied(): Promise<occupiedResponse> {
 	const json = await res.json();
 	return {
 		occupied: json.occupied,
-		occupiedStartTime: new Date(json.occupiedStartTime)
+		occupiedStartTime: json.occupiedStartTime ? new Date(json.occupiedStartTime) : undefined
 	};
 }
 
-export async function toggleOccupied(occupied: boolean): Promise<occupiedResponse> {
+export async function setOccupied(occupied: boolean): Promise<occupiedResponse> {
 	const res = await fetch(OCCUPIED_API_URL, {
 		method: 'PUT',
-		body: JSON.stringify({ occupied: !occupied })
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ occupied })
 	});
+	if (!res.ok) {
+		throw new Error(`Response status: ${res.status}`);
+	}
 
 	const json = await res.json();
 	return {
 		occupied: json.occupied,
-		occupiedStartTime: new Date(json.occupiedStartTime)
+		occupiedStartTime: json.occupiedStartTime ? new Date(json.occupiedStartTime) : undefined
 	};
+}
+
+export async function toggleOccupied(occupied: boolean): Promise<occupiedResponse> {
+	return setOccupied(!occupied);
 }
 
 interface metricsResponse {
@@ -39,9 +47,13 @@ interface metricsResponse {
 export interface metric {
 	id: string;
 	startTime: Date;
-	endTime: Date;
-	duration: number;
+	endTime?: Date;
+	duration?: number;
+	status?: metricStatus;
+	reviewedAt?: Date;
 }
+
+export type metricStatus = 'open' | 'closed' | 'cleared' | '';
 
 export class pagination {
 	totalItems: number = 0;
@@ -74,11 +86,25 @@ export async function getMetrics(page: number, itemsPerPage: number): Promise<me
 		metrics: json.metrics.map((m: any) => ({
 			id: m.id,
 			startTime: new Date(m.startTime),
-			endTime: new Date(m.endTime),
-			duration: m.duration
+			endTime: m.endTime ? new Date(m.endTime) : undefined,
+			duration: m.duration ?? undefined,
+			status: m.status ?? '',
+			reviewedAt: m.reviewedAt ? new Date(m.reviewedAt) : undefined
 		})),
 		pagination: paginationDetails
 	};
+}
+
+export async function reviewMetric(id: string, confirmed: boolean) {
+	const url = METRICS_API_URL + '/' + id + '/review';
+	const res = await fetch(url, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ confirmed })
+	});
+	if (!res.ok) {
+		throw new Error(`Response status: ${res.status}`);
+	}
 }
 
 export async function clearMetricEndTimeAndDuration(id: string) {
@@ -101,67 +127,76 @@ export async function deleteMetric(id: string) {
 	}
 }
 
-interface usagesByDayResponse {
-	usagesByDay: usageByDayMetric[];
-	leastUsagesInADay: number;
-	mostUsagesInADay: number;
+export type StatsRange = '7d' | '30d' | '90d' | 'all';
+
+export interface StatsBucket {
+	label: string;
+	count: number;
 }
 
-export interface usageByDayMetric {
-	date: string;
-	timesUsed: number;
+export interface StatsHabit {
+	currentStreakDays: number;
+	longestStreakDays: number;
+	longestGapDays: number;
+	averageGapDays: number;
+	visits: number;
+	days: number;
+	perDay: number;
+	firstVisit?: string;
 }
 
-export async function usagesByDay(): Promise<usagesByDayResponse> {
-	const res = await fetch(METRICS_API_URL + '/usagesByDay');
+export interface StatsHeatmap {
+	start: string;
+	end: string;
+	visits: number;
+	perDay: number;
+	counts: number[];
+}
+
+export interface StatsData {
+	timeZone: string;
+	generatedAt: string;
+	range: StatsRange;
+	rangeStart: string;
+	rangeEnd: string;
+
+	visits: number;
+	timedVisits: number;
+	withoutDuration: number;
+	overTwoHours: number;
+	perDay: number;
+
+	totalSeconds: number;
+	averageSeconds: number;
+	medianSeconds: number;
+	longestSeconds: number;
+	longestStart?: string;
+	shortestSeconds: number;
+	shortestStart?: string;
+
+	durationBuckets: StatsBucket[];
+
+	byHour: number[];
+	byWeekday: number[];
+	peakHour: number;
+	peakHourCount: number;
+	peakWeekday: number;
+	peakWeekdayCount: number;
+	weekdayPerDay: number;
+	weekendPerDay: number;
+
+	habit: StatsHabit;
+	heatmap: StatsHeatmap;
+}
+
+export async function getStats(range: StatsRange): Promise<StatsData> {
+	const params = new URLSearchParams({ range });
+	const res = await fetch(STATS_API_URL + '?' + params, { cache: 'no-store' });
 	if (!res.ok) {
 		throw new Error(`Response status: ${res.status}`);
 	}
 
-	const json = await res.json();
-
-	return {
-		usagesByDay: json.usagesByDay.map((u: any) => ({
-			date: u.date,
-			timesUsed: u.timesUsed
-		})),
-		leastUsagesInADay: json.leastUsagesInADay,
-		mostUsagesInADay: json.mostUsagesInADay
-	};
-}
-
-export class stats {
-	totalUsages: number = 0;
-	duration: durationStats = {
-		total: -1,
-		longest: {
-			id: '',
-			duration: -1,
-			startTime: new Date(),
-			endTime: new Date()
-		},
-		average: -1.0
-	};
-}
-
-export interface durationStats {
-	total: number;
-	longest: metric;
-	average: number;
-}
-
-export async function getStats(): Promise<stats> {
-	const res = await fetch(METRICS_API_URL + '/stats');
-	if (!res.ok) {
-		throw new Error(`Response status: ${res.status}`);
-	}
-
-	const json = await res.json();
-
-	json.stats.duration.longest.startTime = new Date(json.stats.duration.longest.startTime);
-	json.stats.duration.longest.endTime = new Date(json.stats.duration.longest.endTime);
-
-	return json.stats;
+	return res.json();
 }
 
 export interface timeSince {
@@ -177,17 +212,14 @@ export interface timeSince {
  * @returns the amount of time since the input date in hours, minutes, and seconds
  */
 export function timeSince(thenDate: Date): timeSince {
-	let now: number = Date.now();
-	let then: number = thenDate.getTime();
-
-	let timeSinceMs = now - then;
-	let timeSinceDate = new Date(timeSinceMs);
+	const elapsedMs = Math.max(0, Date.now() - thenDate.getTime());
+	const totalSeconds = Math.floor(elapsedMs / 1000);
 
 	return {
-		hours: timeSinceDate.getUTCHours(),
-		minutes: timeSinceDate.getMinutes(),
-		seconds: timeSinceDate.getSeconds(),
-		milliseconds: timeSinceDate.getUTCMilliseconds() // usually isn't used
+		hours: Math.floor(totalSeconds / 3600),
+		minutes: Math.floor(totalSeconds / 60) % 60,
+		seconds: totalSeconds % 60,
+		milliseconds: Math.floor(elapsedMs) % 1000 // usually isn't used
 	};
 }
 
@@ -197,13 +229,13 @@ export function timeSince(thenDate: Date): timeSince {
  * @returns time elapsed in hours, minutes, and seconds
  */
 export function nanosecondsToTimeSince(duration: number): timeSince {
-	const milliseconds = duration / 1e6;
-	const date = new Date(milliseconds);
+	const totalMilliseconds = Math.max(0, duration / 1e6);
+	const totalSeconds = Math.floor(totalMilliseconds / 1000);
 
 	return {
-		hours: date.getUTCHours(),
-		minutes: date.getMinutes(),
-		seconds: date.getSeconds(),
-		milliseconds: date.getMilliseconds()
+		hours: Math.floor(totalSeconds / 3600),
+		minutes: Math.floor(totalSeconds / 60) % 60,
+		seconds: totalSeconds % 60,
+		milliseconds: Math.floor(totalMilliseconds) % 1000
 	};
 }

@@ -3,7 +3,7 @@
 
 	interface Props {
 		occupied: boolean;
-		occupiedStartTime: Date;
+		occupiedStartTime?: Date;
 	}
 
 	let { occupied, occupiedStartTime }: Props = $props();
@@ -20,7 +20,7 @@
 		{/if}
 	</h1>
 
-	{#if occupied}
+	{#if occupied && occupiedStartTime}
 		<span class="flex flex-row text-xl">
 			as of {occupiedStartTime.toLocaleTimeString()}&nbsp;
 			<TimeSince {occupiedStartTime} />
