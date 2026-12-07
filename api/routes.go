@@ -25,6 +25,10 @@ func SetupRoutes(mux *http.ServeMux, mongoClient *db.MongoClient, notificationCl
 		deleteMetricHandler(w, r, mongoClient)
 	})
 
+	mux.HandleFunc("POST /api/metrics/{id}/review", func(w http.ResponseWriter, r *http.Request) {
+		reviewMetricHandler(w, r, mongoClient)
+	})
+
 	mux.HandleFunc("DELETE /api/metrics/{id}/endTimeAndDuration", func(w http.ResponseWriter, r *http.Request) {
 		clearMetricEndTimeAndDurationHandler(w, r, mongoClient)
 	})

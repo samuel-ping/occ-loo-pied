@@ -15,6 +15,10 @@ type setOccupiedRequest struct {
 	Occupied bool `json:"occupied"`
 }
 
+type reviewMetricRequest struct {
+	Confirmed bool `json:"confirmed"`
+}
+
 type getMetricsResponse struct {
 	Metrics    []db.Metric `json:"metrics"`
 	Pagination Pagination  `json:"pagination"`

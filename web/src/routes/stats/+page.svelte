@@ -21,7 +21,7 @@
 
 		<h2>
 			Longest time spent in bathroom is <TimeSinceDisplay
-				timeSince={Utils.nanosecondsToTimeSince(stats.duration.longest.duration)}
+				timeSince={Utils.nanosecondsToTimeSince(stats.duration.longest.duration ?? 0)}
 				showMilliseconds={false}
 			/>on {stats.duration.longest.startTime.toLocaleDateString()}
 		</h2>

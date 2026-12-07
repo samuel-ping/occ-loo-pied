@@ -17,6 +17,7 @@ import (
 	"github.com/samuel-ping/occ-loo-pied/internal/utils"
 	"github.com/samuel-ping/occ-loo-pied/web"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 var bathroomOccupied bool
@@ -106,7 +107,7 @@ func getMetricsHandler(w http.ResponseWriter, r *http.Request, client *db.MongoC
 	}
 
 	totalPages := int(math.Ceil(float64(totalDocuments) / float64(itemsPerPage)))
-	if page > totalPages {
+	if totalPages > 0 && page > totalPages {
 		log.Println("requested page number exceeds page count")
 		http.Error(w, "Requested page number exceeds page count", http.StatusBadRequest)
 		return
@@ -163,6 +164,41 @@ func clearMetricEndTimeAndDurationHandler(w http.ResponseWriter, r *http.Request
 	if err := client.ClearMetricEndTimeAndDuration(metricId); err != nil {
 		log.Printf("Error clearing endTime for metric %s: %v\n", metricId, err)
 		http.Error(w, "Error clearing endTime for metric", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func reviewMetricHandler(w http.ResponseWriter, r *http.Request, client *db.MongoClient) {
+	rawMetricId := r.PathValue("id")
+	if len(rawMetricId) == 0 {
+		log.Println("No id in path param")
+		http.Error(w, "No id in path param", http.StatusBadRequest)
+		return
+	}
+
+	metricId, err := bson.ObjectIDFromHex(rawMetricId)
+	if err != nil {
+		log.Printf("error converting id %s to objectId: %v\n", rawMetricId, err)
+		http.Error(w, "error converting id to objectId", http.StatusBadRequest)
+		return
+	}
+
+	var req reviewMetricRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		log.Printf("Error decoding review request: %v\n", err)
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
+
+	if err := client.ReviewMetric(metricId, req.Confirmed); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			http.Error(w, "Metric not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("Error reviewing metric %s: %v\n", metricId, err)
+		http.Error(w, "Error reviewing metric", http.StatusInternalServerError)
 		return
 	}
 

@@ -22,6 +22,7 @@ const (
 	NE             = "$ne"
 	DATE_TO_STRING = "$dateToString"
 	UNSET          = "$unset"
+	SET            = "$set"
 	FORMAT         = "format"
 	DATE           = "date"
 
@@ -30,17 +31,26 @@ const (
 	START_TIME_FIELD                = "startTime"
 	END_TIME_FIELD                  = "endTime"
 	DURATION_FIELD                  = "duration"
+	STATUS_FIELD                    = "status"
+	REVIEWED_AT_FIELD               = "reviewedAt"
 	COUNT_FIELD                     = "count"
 	TOTAL_DURATION_FIELD            = "totalDuration"
 	AVERAGE_DURATION_FIELD          = "averageDuration"
 	LONGEST_DURATION_AND_DATE_FIELD = "longestDurationAndDate"
+
+	// statuses
+	STATUS_OPEN    = "open"
+	STATUS_CLOSED  = "closed"
+	STATUS_CLEARED = "cleared"
 )
 
 type Metric struct {
-	Id        bson.ObjectID  `json:"id" bson:"_id"`
-	StartTime *time.Time     `json:"startTime" bson:"startTime"`
-	EndTime   *time.Time     `json:"endTime" bson:"endTime,omitempty"`
-	Duration  *time.Duration `json:"duration,omitempty" bson:"duration"`
+	Id         bson.ObjectID  `json:"id" bson:"_id"`
+	StartTime  *time.Time     `json:"startTime" bson:"startTime"`
+	EndTime    *time.Time     `json:"endTime" bson:"endTime,omitempty"`
+	Duration   *time.Duration `json:"duration,omitempty" bson:"duration"`
+	Status     string         `json:"status" bson:"status"`
+	ReviewedAt *time.Time     `json:"reviewedAt,omitempty" bson:"reviewedAt,omitempty"`
 }
 
 type UsagesByDayMetric struct {

@@ -46,6 +46,7 @@ func (m *MongoClient) AddOccupiedMetric(startTime *time.Time, endTime *time.Time
 			"startTime": startTime,
 			"endTime":   endTime,
 			"duration":  duration,
+			"status":    STATUS_CLOSED,
 		},
 	)
 	if err != nil {
@@ -73,10 +74,44 @@ func (m *MongoClient) GetMetrics(skip int64, limit int64) ([]Metric, error) {
 }
 
 func (m *MongoClient) ClearMetricEndTimeAndDuration(id bson.ObjectID) error {
-	update := bson.D{{Key: UNSET, Value: bson.D{{Key: END_TIME_FIELD, Value: ""}, {Key: DURATION_FIELD, Value: ""}}}}
+	update := bson.D{
+		{Key: SET, Value: bson.D{{Key: STATUS_FIELD, Value: STATUS_CLEARED}}},
+		{Key: UNSET, Value: bson.D{{Key: END_TIME_FIELD, Value: ""}, {Key: DURATION_FIELD, Value: ""}}},
+	}
 	_, err := m.client.Database(DB).Collection(COLLECTION).UpdateByID(context.Background(), id, update)
 	if err != nil {
 		return err
+	}
+
+	return nil
+}
+
+func (m *MongoClient) ReviewMetric(id bson.ObjectID, confirmed bool) error {
+	reviewedAt := time.Now()
+	status := STATUS_CLOSED
+	if !confirmed {
+		status = STATUS_CLEARED
+	}
+
+	update := bson.D{
+		{Key: SET, Value: bson.D{
+			{Key: STATUS_FIELD, Value: status},
+			{Key: REVIEWED_AT_FIELD, Value: reviewedAt},
+		}},
+	}
+	if !confirmed {
+		update = append(update, bson.E{
+			Key:   UNSET,
+			Value: bson.D{{Key: END_TIME_FIELD, Value: ""}, {Key: DURATION_FIELD, Value: ""}},
+		})
+	}
+
+	res, err := m.client.Database(DB).Collection(COLLECTION).UpdateByID(context.Background(), id, update)
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount == 0 {
+		return mongo.ErrNoDocuments
 	}
 
 	return nil

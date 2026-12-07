@@ -18,17 +18,25 @@ export async function getOccupied(): Promise<occupiedResponse> {
 	};
 }
 
-export async function toggleOccupied(occupied: boolean): Promise<occupiedResponse> {
+export async function setOccupied(occupied: boolean): Promise<occupiedResponse> {
 	const res = await fetch(OCCUPIED_API_URL, {
 		method: 'PUT',
-		body: JSON.stringify({ occupied: !occupied })
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ occupied })
 	});
+	if (!res.ok) {
+		throw new Error(`Response status: ${res.status}`);
+	}
 
 	const json = await res.json();
 	return {
 		occupied: json.occupied,
 		occupiedStartTime: json.occupiedStartTime ? new Date(json.occupiedStartTime) : undefined
 	};
+}
+
+export async function toggleOccupied(occupied: boolean): Promise<occupiedResponse> {
+	return setOccupied(!occupied);
 }
 
 interface metricsResponse {
@@ -39,9 +47,13 @@ interface metricsResponse {
 export interface metric {
 	id: string;
 	startTime: Date;
-	endTime: Date;
-	duration: number;
+	endTime?: Date;
+	duration?: number;
+	status?: metricStatus;
+	reviewedAt?: Date;
 }
+
+export type metricStatus = 'open' | 'closed' | 'cleared' | '';
 
 export class pagination {
 	totalItems: number = 0;
@@ -74,11 +86,25 @@ export async function getMetrics(page: number, itemsPerPage: number): Promise<me
 		metrics: json.metrics.map((m: any) => ({
 			id: m.id,
 			startTime: new Date(m.startTime),
-			endTime: new Date(m.endTime),
-			duration: m.duration
+			endTime: m.endTime ? new Date(m.endTime) : undefined,
+			duration: m.duration ?? undefined,
+			status: m.status ?? '',
+			reviewedAt: m.reviewedAt ? new Date(m.reviewedAt) : undefined
 		})),
 		pagination: paginationDetails
 	};
+}
+
+export async function reviewMetric(id: string, confirmed: boolean) {
+	const url = METRICS_API_URL + '/' + id + '/review';
+	const res = await fetch(url, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ confirmed })
+	});
+	if (!res.ok) {
+		throw new Error(`Response status: ${res.status}`);
+	}
 }
 
 export async function clearMetricEndTimeAndDuration(id: string) {
@@ -194,13 +220,13 @@ export function timeSince(thenDate: Date): timeSince {
  * @returns time elapsed in hours, minutes, and seconds
  */
 export function nanosecondsToTimeSince(duration: number): timeSince {
-	const milliseconds = duration / 1e6;
-	const date = new Date(milliseconds);
+	const totalMilliseconds = Math.max(0, duration / 1e6);
+	const totalSeconds = Math.floor(totalMilliseconds / 1000);
 
 	return {
-		hours: date.getUTCHours(),
-		minutes: date.getMinutes(),
-		seconds: date.getSeconds(),
-		milliseconds: date.getMilliseconds()
+		hours: Math.floor(totalSeconds / 3600),
+		minutes: Math.floor(totalSeconds / 60) % 60,
+		seconds: totalSeconds % 60,
+		milliseconds: Math.floor(totalMilliseconds) % 1000
 	};
 }
