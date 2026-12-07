@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { StatsBucket } from '$lib/utils';
+	import Card from '$lib/ui/Card.svelte';
 	import { formatNumber } from './format';
 
 	interface Props {
@@ -37,7 +38,7 @@
 	}
 </script>
 
-<div class="flex flex-col gap-2.5 rounded-[20px] border border-line bg-white p-3.5 lg:p-5">
+<Card class="flex flex-col gap-2.5 p-3.5 lg:p-5">
 	<div class="flex items-center justify-between gap-4">
 		<p class="text-[9px] font-medium uppercase leading-[11px] tracking-[1.1px] text-muted">
 			Duration distribution
@@ -88,4 +89,4 @@
 			{loading ? '—' : `${formatNumber(withoutDuration)} without duration`}
 		</span>
 	</div>
-</div>
+</Card>

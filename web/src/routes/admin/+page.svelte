@@ -3,8 +3,17 @@
 
 	import * as Utils from '$lib/utils';
 	import { ONE_SECOND } from '$lib/constants';
+	import { formatElapsed } from '$lib/format';
+	import Card from '$lib/ui/Card.svelte';
+	import ErrorBanner from '$lib/ui/ErrorBanner.svelte';
+	import OccupancyPill from '$lib/ui/OccupancyPill.svelte';
+	import PageFooter from '$lib/ui/PageFooter.svelte';
+	import PageHeader from '$lib/ui/PageHeader.svelte';
+	import PageShell from '$lib/ui/PageShell.svelte';
+	import PillButton from '$lib/ui/PillButton.svelte';
+	import SectionHeader from '$lib/ui/SectionHeader.svelte';
+	import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
 	import {
-		formatDurationNs,
 		formatRelativeTime,
 		formatShortDate,
 		formatTime,
@@ -116,6 +125,17 @@
 		return records;
 	});
 
+	let filterItems = $derived([
+		{ value: 'all', label: 'All' },
+		{
+			value: 'needs_review',
+			label: 'Needs review',
+			count: reviewRecords.length,
+			countTone: 'danger' as const
+		},
+		{ value: 'open', label: 'Open', count: openRecords.length, countTone: 'glaze' as const }
+	]);
+
 	let totalPages = $derived(Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE)));
 	let pageRecords = $derived(
 		filteredRecords.slice((page - 1) * PAGE_SIZE, (page - 1) * PAGE_SIZE + PAGE_SIZE)
@@ -128,7 +148,7 @@
 	let liveOccupiedDuration = $derived.by(() => {
 		const start = occupiedStartTime;
 		if (!occupied || !start) return '';
-		return formatDurationNs(Math.max(0, now.getTime() - start.getTime()) * 1e6);
+		return formatElapsed(now.getTime() - start.getTime());
 	});
 
 	$effect(() => {
@@ -344,60 +364,26 @@
 	});
 </script>
 
-<div class="h-screen w-full overflow-y-auto bg-porcelain font-inter text-ink antialiased">
-	<main class="mx-auto w-full max-w-[1280px] px-6 pb-12 pt-12 lg:px-16">
-		<header class="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-			<div>
-				<p class="text-[10px] font-medium uppercase leading-3 tracking-[1.6px] text-muted">
-					OCC-LOO-PIED · ADMIN
-				</p>
-				<h1 class="mt-1.5 font-display text-[46px] font-semibold leading-[50px] text-ink">Admin</h1>
-				<p class="mt-1.5 text-[13px] leading-[17px] text-muted">Occupancy records and review.</p>
-			</div>
+{#snippet headerActions()}
+	<OccupancyPill {occupied} startTime={occupiedStartTime} {now} />
+{/snippet}
 
-			<div class="flex flex-col items-start gap-2 sm:items-end">
-				<div
-					class="inline-flex h-[38px] items-center gap-2 rounded-full border border-line bg-white px-3 py-2"
-				>
-					<span
-						class="flex size-5 items-center justify-center rounded-full {occupied
-							? 'bg-danger-soft'
-							: 'bg-cleared-soft'}"
-					>
-						<span class="size-2 rounded-full {occupied ? 'bg-danger' : 'bg-muted'}"></span>
-					</span>
-					<span class="text-[11px] font-semibold leading-[13px] text-ink">
-						{occupied ? 'Occupied' : 'Available'}
-					</span>
-					{#if occupied && liveOccupiedDuration}
-						<span class="text-[11px] tabular-nums leading-[13px] text-muted">
-							{liveOccupiedDuration}
-						</span>
-					{/if}
-				</div>
-				<p class="text-[10.5px] leading-[13px] text-muted">
-					Updated {formatUpdated(lastUpdated)} · {timeZone}
-				</p>
-			</div>
-		</header>
+<PageShell class="flex flex-col gap-[22px] lg:gap-7" busy={isLoading}>
+	<PageHeader
+		eyebrow="OCC-LOO-PIED · ADMIN"
+		title="Admin"
+		subtitle="Occupancy records and review."
+		meta={`Updated ${formatUpdated(lastUpdated)} · ${timeZone}`}
+		actions={headerActions}
+	/>
 
-		{#if errorMessage}
-			<div
-				class="mt-4 flex flex-col gap-2 rounded-[20px] border border-line bg-white px-5 py-3 text-[11.5px] leading-[15px] text-muted sm:flex-row sm:items-center sm:justify-between"
-				role="status"
-			>
-				<span>{errorMessage}</span>
-				<button
-					type="button"
-					class="w-fit rounded-full border border-line px-3 py-1 text-[10.5px] font-semibold leading-[13px] text-ink transition-colors hover:bg-porcelain"
-					onclick={() => refreshAll(false)}>Retry</button
-				>
-			</div>
-		{/if}
+	{#if errorMessage}
+		<ErrorBanner message={errorMessage} onRetry={() => refreshAll(false)} />
+	{/if}
 
-		<section
-			aria-label="Occupancy override"
-			class="mt-6 flex min-h-[88px] flex-col gap-4 rounded-[20px] border border-line bg-white px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:py-0"
+	<section aria-label="Occupancy override">
+		<Card
+			class="flex min-h-[88px] flex-col gap-4 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:py-0"
 		>
 			<div class="flex items-center gap-3.5">
 				<span
@@ -437,12 +423,11 @@
 				</div>
 				<OverrideToggle checked={occupied} disabled={toggling} onToggle={handleToggle} />
 			</div>
-		</section>
+		</Card>
+	</section>
 
-		<section
-			aria-label="Summary"
-			class="mt-6 grid grid-cols-2 overflow-hidden rounded-[20px] border border-line bg-white md:flex"
-		>
+	<section aria-label="Summary">
+		<Card class="grid grid-cols-2 overflow-hidden md:flex">
 			<div class="px-6 py-6 md:flex-1">
 				<p class="text-[9.5px] font-medium uppercase leading-[11px] tracking-[1.4px] text-muted">
 					Needs review
@@ -494,134 +479,70 @@
 						: 'No records'}
 				</p>
 			</div>
+		</Card>
+	</section>
+
+	{#if reviewRecords.length > 0}
+		<section class="flex flex-col gap-2.5" aria-labelledby="review-heading">
+			<SectionHeader
+				id="review-heading"
+				title="Needs review"
+				count={reviewRecords.length}
+				caption="Sessions longer than 2 hours"
+			/>
+
+			<ReviewQueue
+				items={reviewRecords}
+				{busyId}
+				{highlightedId}
+				onConfirm={(id) => handleReview(id, true)}
+				onDeny={(id) => handleReview(id, false)}
+			/>
 		</section>
+	{/if}
 
-		{#if reviewRecords.length > 0}
-			<section class="mt-7" aria-labelledby="review-heading">
-				<div class="flex items-end justify-between gap-4">
-					<div class="flex items-center gap-2.5">
-						<h2 id="review-heading" class="font-display text-2xl font-semibold leading-7 text-ink">
-							Needs review
-						</h2>
-						<span
-							class="inline-flex h-5 min-w-[26px] items-center justify-center rounded-full bg-danger-soft px-1.5 text-[10px] font-semibold leading-3 text-danger"
-						>
-							{reviewRecords.length}
-						</span>
-					</div>
-					<p class="hidden text-[10.5px] leading-[13px] text-muted sm:block">
-						Sessions longer than 2 hours
-					</p>
-				</div>
-
-				<div class="mt-2">
-					<ReviewQueue
-						items={reviewRecords}
-						{busyId}
-						{highlightedId}
-						onConfirm={(id) => handleReview(id, true)}
-						onDeny={(id) => handleReview(id, false)}
-					/>
-				</div>
-			</section>
-		{/if}
-
-		<section class="mt-7" aria-labelledby="records-heading">
-			<div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-				<div class="flex items-baseline gap-2.5">
-					<h2 id="records-heading" class="font-display text-2xl font-semibold leading-7 text-ink">
-						Records
-					</h2>
-					<p class="text-[10.5px] leading-[13px] text-muted">
-						{isLoading ? '—' : recordsTotal} total
-					</p>
-				</div>
-
-				<div class="flex flex-wrap items-center gap-3">
-					<div
-						class="inline-flex h-8 items-center gap-px rounded-full border border-line bg-porcelain p-0.5"
-						role="group"
-						aria-label="Filter records"
-					>
-						<button
-							type="button"
-							aria-pressed={filter === 'all'}
-							class="h-7 rounded-full px-4 text-[11px] leading-[14px] transition-colors {filter ===
-							'all'
-								? 'bg-ink font-semibold text-white'
-								: 'text-muted hover:text-ink'}"
-							onclick={() => setFilter('all')}>All</button
-						>
-						<button
-							type="button"
-							aria-pressed={filter === 'needs_review'}
-							class="inline-flex h-7 items-center gap-1.5 rounded-full px-3.5 text-[11px] leading-[14px] transition-colors {filter ===
-							'needs_review'
-								? 'bg-ink font-semibold text-white'
-								: 'text-muted hover:text-ink'}"
-							onclick={() => setFilter('needs_review')}
-						>
-							<span>Needs review</span>
-							<span
-								class="text-[10.5px] font-semibold leading-[13px] {filter === 'needs_review'
-									? 'text-white/70'
-									: 'text-danger'}">{reviewRecords.length}</span
-							>
-						</button>
-						<button
-							type="button"
-							aria-pressed={filter === 'open'}
-							class="inline-flex h-7 items-center gap-1.5 rounded-full px-3.5 text-[11px] leading-[14px] transition-colors {filter ===
-							'open'
-								? 'bg-ink font-semibold text-white'
-								: 'text-muted hover:text-ink'}"
-							onclick={() => setFilter('open')}
-						>
-							<span>Open</span>
-							<span
-								class="text-[10.5px] font-semibold leading-[13px] {filter === 'open'
-									? 'text-white/70'
-									: 'text-glaze'}">{openRecords.length}</span
-							>
-						</button>
-					</div>
-
-					<button
-						type="button"
-						class="inline-flex h-8 items-center rounded-full border border-line bg-white px-3.5 text-[10.5px] font-semibold leading-[13px] text-ink transition-colors hover:bg-porcelain disabled:cursor-not-allowed disabled:opacity-60"
-						disabled={refreshing}
-						onclick={() => refreshAll(false)}>Refresh</button
-					>
-				</div>
-			</div>
-
-			<div class="mt-2">
-				<Table
-					records={pageRecords}
-					totalItems={filteredRecords.length}
-					{itemRangeLower}
-					{itemRangeHigher}
-					{page}
-					{totalPages}
-					{now}
-					loading={isLoading}
-					{busyId}
-					onPageChange={changePage}
-					onReview={focusReview}
-					onCloseNow={handleCloseNow}
-					onClear={handleClear}
-					onDelete={handleDelete}
+	<section class="flex flex-col gap-2.5" aria-labelledby="records-heading">
+		{#snippet recordsActions()}
+			<div class="flex flex-wrap items-center gap-3">
+				<SegmentedControl
+					items={filterItems}
+					value={filter}
+					ariaLabel="Filter records"
+					onSelect={(value) => setFilter(value as RecordFilter)}
 				/>
+				<PillButton size="sm" disabled={refreshing} onclick={() => refreshAll(false)}>
+					Refresh
+				</PillButton>
 			</div>
-		</section>
+		{/snippet}
 
-		<footer
-			class="mt-8 flex flex-col gap-1 border-t border-line pt-2.5 text-[10.5px] leading-[13px] text-muted sm:flex-row sm:items-center sm:justify-between"
-		>
-			<p class="text-[9.5px] font-medium uppercase leading-3 tracking-[1.2px]">
-				OCC-LOO-PIED · ADMIN
-			</p>
-			<p>{timeZone} · Updated {formatUpdated(lastUpdated)}</p>
-		</footer>
-	</main>
-</div>
+		<SectionHeader
+			id="records-heading"
+			title="Records"
+			meta={`${isLoading ? '—' : recordsTotal} total`}
+			actions={recordsActions}
+		/>
+
+		<Table
+			records={pageRecords}
+			totalItems={filteredRecords.length}
+			{itemRangeLower}
+			{itemRangeHigher}
+			{page}
+			{totalPages}
+			{now}
+			loading={isLoading}
+			{busyId}
+			onPageChange={changePage}
+			onReview={focusReview}
+			onCloseNow={handleCloseNow}
+			onClear={handleClear}
+			onDelete={handleDelete}
+		/>
+	</section>
+
+	<PageFooter
+		label="OCC-LOO-PIED · ADMIN"
+		meta={`Updated ${formatUpdated(lastUpdated)} · ${timeZone}`}
+	/>
+</PageShell>

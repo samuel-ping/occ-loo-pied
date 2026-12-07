@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { StatsHeatmap } from '$lib/utils';
+	import Card from '$lib/ui/Card.svelte';
 	import { formatLongDate, formatMonthRange, formatNumber, parseDateOnly } from './format';
 
 	interface Props {
@@ -107,7 +108,7 @@
 	);
 </script>
 
-<div class="rounded-[20px] border border-line bg-white p-3.5 lg:p-5">
+<Card class="p-3.5 lg:p-5">
 	{#if weeks.length > 0}
 		<div
 			class="ml-[20px] flex gap-px text-[7px] leading-none text-muted lg:ml-[36px] lg:gap-[3px] lg:text-[9px]"
@@ -162,4 +163,4 @@
 	{:else}
 		<div class="h-[72px] animate-pulse rounded-[14px] bg-porcelain"></div>
 	{/if}
-</div>
+</Card>

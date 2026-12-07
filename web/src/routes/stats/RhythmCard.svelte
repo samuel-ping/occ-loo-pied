@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatPerDay } from './format';
+	import Card from '$lib/ui/Card.svelte';
 
 	interface Props {
 		byHour?: number[];
@@ -50,7 +51,7 @@
 	}
 </script>
 
-<div class="flex flex-col gap-2.5 rounded-[20px] border border-line bg-white p-3.5 lg:p-5">
+<Card class="flex flex-col gap-2.5 p-3.5 lg:p-5">
 	<div class="flex items-center justify-between gap-4">
 		<p class="text-[9px] font-medium uppercase leading-[11px] tracking-[1.1px] text-muted">
 			By hour
@@ -116,4 +117,4 @@
 			? '—'
 			: `Weekdays ${formatPerDay(weekdayPerDay)} / day · Weekends ${formatPerDay(weekendPerDay)} / day`}
 	</p>
-</div>
+</Card>

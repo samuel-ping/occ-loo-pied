@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { StatsHabit } from '$lib/utils';
+	import Card from '$lib/ui/Card.svelte';
 	import { formatDays, formatLongDate, formatNumber, formatPerDay } from './format';
 
 	interface Props {
@@ -33,7 +34,7 @@
 	);
 </script>
 
-<div class="flex flex-col gap-3 rounded-[20px] border border-line bg-white p-3.5 lg:p-5">
+<Card class="flex flex-col gap-3 p-3.5 lg:p-5">
 	<div class="flex items-center gap-2">
 		{#each items as item, index (item.label)}
 			{#if index > 0}
@@ -54,4 +55,4 @@
 		<p>{visitsCaption}</p>
 		<p>{sinceCaption}</p>
 	</div>
-</div>
+</Card>

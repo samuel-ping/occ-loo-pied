@@ -2,6 +2,7 @@
 	import StatusChip from './StatusChip.svelte';
 	import { formatDurationNs, formatTimestamp, PAGE_SIZE } from './format';
 	import type { AdminRecord } from './types';
+	import Card from '$lib/ui/Card.svelte';
 
 	interface Props {
 		records: AdminRecord[];
@@ -115,7 +116,7 @@
 	</div>
 {/snippet}
 
-<div class="overflow-hidden rounded-[20px] border border-line bg-white">
+<Card class="overflow-hidden">
 	<!-- Desktop table -->
 	<div class="hidden min-[900px]:block">
 		<table class="w-full table-fixed border-collapse">
@@ -253,4 +254,4 @@
 			>
 		</div>
 	</div>
-</div>
+</Card>

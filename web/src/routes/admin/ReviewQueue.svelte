@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { formatDate, formatDurationNs, formatOverageNs, formatTimeRange } from './format';
 	import type { AdminRecord } from './types';
+	import Card from '$lib/ui/Card.svelte';
+	import PillButton from '$lib/ui/PillButton.svelte';
 
 	interface Props {
 		items: AdminRecord[];
@@ -13,7 +15,7 @@
 	let { items, busyId = '', highlightedId = '', onConfirm, onDeny }: Props = $props();
 </script>
 
-<div class="overflow-hidden rounded-[20px] border border-line bg-white">
+<Card class="overflow-hidden">
 	{#each items as item, index (item.id)}
 		<div
 			id="review-{item.id}"
@@ -46,17 +48,14 @@
 			</div>
 
 			<div class="flex shrink-0 items-center gap-2.5 pl-[42px] sm:pl-0">
-				<button
-					type="button"
-					class="h-[34px] w-24 rounded-full bg-glaze text-[11.5px] font-semibold leading-[14px] text-white transition-colors hover:bg-[#28617c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glaze disabled:cursor-not-allowed disabled:opacity-60"
+				<PillButton
+					variant="primary"
+					class="w-24"
 					disabled={busyId === item.id}
-					onclick={() => onConfirm(item.id)}>Confirm</button
+					onclick={() => onConfirm(item.id)}>Confirm</PillButton
 				>
-				<button
-					type="button"
-					class="h-[34px] w-[84px] rounded-full border border-line bg-white text-[11.5px] font-semibold leading-[14px] text-ink transition-colors hover:bg-porcelain focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glaze disabled:cursor-not-allowed disabled:opacity-60"
-					disabled={busyId === item.id}
-					onclick={() => onDeny(item.id)}>Deny</button
+				<PillButton class="w-[84px]" disabled={busyId === item.id} onclick={() => onDeny(item.id)}
+					>Deny</PillButton
 				>
 			</div>
 		</div>
@@ -70,4 +69,4 @@
 		</p>
 		<p class="font-semibold text-muted">{items.length} pending</p>
 	</div>
-</div>
+</Card>
