@@ -13,7 +13,7 @@ var clientFs embed.FS
 func GetSvelteFs() fs.FS {
 	svelteEmbed, err := fs.Sub(clientFs, "build")
 	if err != nil {
-		log.Fatal("Error getting svelte embed")
+		log.Fatalf("Error getting svelte embed: %v", err)
 	}
 
 	return svelteEmbed
