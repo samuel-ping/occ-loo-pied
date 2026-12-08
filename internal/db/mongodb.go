@@ -21,8 +21,10 @@ type MongoClient struct {
 }
 
 func NewMongoClient() (*MongoClient, error) {
+	log.Println("Connecting to MongoDB")
 	client, err := mongo.Connect(options.Client().ApplyURI(MONGODB_URI))
 	if err != nil {
+		log.Printf("Error connecting to MongoDB: %v\n", err)
 		return nil, err
 	}
 
@@ -30,17 +32,22 @@ func NewMongoClient() (*MongoClient, error) {
 		client: client,
 	}
 
+	log.Printf("Connected to MongoDB database %s\n", DB)
 	return mongoClient, nil
 }
 
 func (m *MongoClient) Disconnect(ctx context.Context) {
-	m.client.Disconnect(ctx)
+	if err := m.client.Disconnect(ctx); err != nil {
+		log.Printf("Error disconnecting from MongoDB: %v\n", err)
+		return
+	}
+	log.Println("Disconnected from MongoDB")
 }
 
 func (m *MongoClient) AddOccupiedMetric(startTime *time.Time, endTime *time.Time) error {
 	duration := endTime.Sub(*startTime)
 
-	_, err := m.client.Database(DB).Collection(COLLECTION).InsertOne(
+	res, err := m.client.Database(DB).Collection(COLLECTION).InsertOne(
 		context.Background(),
 		map[string]interface{}{
 			"startTime": startTime,
@@ -53,6 +60,7 @@ func (m *MongoClient) AddOccupiedMetric(startTime *time.Time, endTime *time.Time
 		return err
 	}
 
+	log.Printf("Inserted metric %v\n", res.InsertedID)
 	return nil
 }
 
@@ -70,6 +78,7 @@ func (m *MongoClient) GetMetrics(skip int64, limit int64) ([]Metric, error) {
 		return nil, err
 	}
 
+	log.Printf("Fetched %d metrics (skip=%d limit=%d)\n", len(metrics), skip, limit)
 	return metrics, nil
 }
 
@@ -86,6 +95,7 @@ func (m *MongoClient) GetAllMetrics() ([]Metric, error) {
 		return nil, err
 	}
 
+	log.Printf("Fetched all %d metrics\n", len(metrics))
 	return metrics, nil
 }
 
@@ -94,11 +104,15 @@ func (m *MongoClient) ClearMetricEndTimeAndDuration(id bson.ObjectID) error {
 		{Key: SET, Value: bson.D{{Key: STATUS_FIELD, Value: STATUS_CLEARED}}},
 		{Key: UNSET, Value: bson.D{{Key: END_TIME_FIELD, Value: ""}, {Key: DURATION_FIELD, Value: ""}}},
 	}
-	_, err := m.client.Database(DB).Collection(COLLECTION).UpdateByID(context.Background(), id, update)
+	res, err := m.client.Database(DB).Collection(COLLECTION).UpdateByID(context.Background(), id, update)
 	if err != nil {
 		return err
 	}
 
+	log.Printf(
+		"Cleared metric %s: matched=%d modified=%d\n",
+		id.Hex(), res.MatchedCount, res.ModifiedCount,
+	)
 	return nil
 }
 
@@ -130,21 +144,21 @@ func (m *MongoClient) ReviewMetric(id bson.ObjectID, confirmed bool) error {
 		return mongo.ErrNoDocuments
 	}
 
+	log.Printf(
+		"Reviewed metric %s: status=%s matched=%d modified=%d\n",
+		id.Hex(), status, res.MatchedCount, res.ModifiedCount,
+	)
 	return nil
 }
 
-func (m *MongoClient) DeleteMetric(id string) (bool, error) {
-	objectId, err := bson.ObjectIDFromHex(id)
-	if err != nil {
-		log.Printf("error converting id to objectId: %v\n", err)
-	}
-
-	filter := bson.D{{Key: ID_FIELD, Value: objectId}}
+func (m *MongoClient) DeleteMetric(id bson.ObjectID) (bool, error) {
+	filter := bson.D{{Key: ID_FIELD, Value: id}}
 	res, err := m.client.Database(DB).Collection(COLLECTION).DeleteOne(context.Background(), filter)
 	if err != nil {
 		return false, err
 	}
 
+	log.Printf("Deleted %d metric(s) with id %s\n", res.DeletedCount, id.Hex())
 	if res.DeletedCount == 0 {
 		return false, nil
 	}
@@ -157,5 +171,6 @@ func (m *MongoClient) DocumentCount() (int64, error) {
 		return -1, err
 	}
 
+	log.Printf("Metric document count: %d\n", res)
 	return res, nil
 }

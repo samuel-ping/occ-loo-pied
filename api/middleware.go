@@ -4,13 +4,46 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 )
+
+// statusRecorder captures the status code so the logging middleware can report
+// what was actually returned to the client.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
+}
 
 func addLogging(next http.Handler) http.Handler {
 	return http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
-			log.Printf("Handling %s request to %s\n", r.Method, r.URL)
-			next.ServeHTTP(w, r)
+			start := time.Now()
+			rec := &statusRecorder{ResponseWriter: w}
+			next.ServeHTTP(rec, r)
+
+			status := rec.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			log.Printf(
+				"%s %s -> %d (%s)\n",
+				r.Method,
+				r.URL.Path,
+				status,
+				time.Since(start).Round(time.Millisecond),
+			)
 		},
 	)
 }
@@ -27,6 +60,8 @@ func addCorsHeaders(next http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET,PUT")
 				w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length")
+			} else if origin != "" {
+				log.Printf("CORS: rejected origin %q\n", origin)
 			}
 
 			if r.Method == "OPTIONS" {

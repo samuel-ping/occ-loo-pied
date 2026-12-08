@@ -264,6 +264,13 @@ func TestComputeRangeAppliesToHabitAndHeatmap(t *testing.T) {
 	if !almostEqual(habit.PerDay, 2.0/7.0) {
 		t.Errorf("habit PerDay = %v, want %v", habit.PerDay, 2.0/7.0)
 	}
+	if habit.CurrentStreakDays != 1 || habit.LongestStreakDays != 1 {
+		t.Errorf("habit streaks = %d/%d, want 1/1", habit.CurrentStreakDays, habit.LongestStreakDays)
+	}
+	allTimeHabit := Compute(visits, now, loc, RangeAll).Habit
+	if allTimeHabit.LongestStreakDays != 2 {
+		t.Errorf("all-time LongestStreakDays = %d, want 2", allTimeHabit.LongestStreakDays)
+	}
 	if heatmap.Visits != 2 {
 		t.Errorf("heatmap Visits = %d, want 2", heatmap.Visits)
 	}

@@ -26,8 +26,7 @@ const (
 	STATS_TIME_ZONE_ENV     = "STATS_TIME_ZONE"
 )
 
-var bathroomOccupied bool
-var occupiedStartTime *time.Time
+var occupancy occupancyState
 
 func homeHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,11 +45,13 @@ func homeHandler() http.Handler {
 }
 
 func getOccupiedHandler(w http.ResponseWriter, _ *http.Request) {
+	occupied, occupiedStartTime := occupancy.Snapshot()
+
 	w.Header().Set("Content-Type", "text/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(
 		occupiedResponse{
-			Occupied:          bathroomOccupied,
+			Occupied:          occupied,
 			OccupiedStartTime: occupiedStartTime,
 		},
 	)
@@ -65,23 +66,41 @@ func setOccupiedHandler(w http.ResponseWriter, r *http.Request, mongoClient *db.
 		return
 	}
 
-	bathroomOccupied = req.Occupied
-	if bathroomOccupied {
-		startTime := time.Now()
-		occupiedStartTime = &startTime
+	log.Printf("Setting occupied state: occupied=%t\n", req.Occupied)
+
+	if req.Occupied {
+		startTime := occupancy.SetOccupied(time.Now())
+		log.Printf("Bathroom occupied since %s\n", startTime.Format(time.RFC3339))
 	} else {
 		endTime := time.Now()
-		mongoClient.AddOccupiedMetric(occupiedStartTime, &endTime)
-		occupiedStartTime = nil
+		startTime := occupancy.SetUnoccupied()
+		switch {
+		case startTime == nil:
+			// Nothing to record: the matching "occupied" update was never seen.
+			log.Println("Warning: received unoccupied update with no recorded start time; skipping metric")
+		default:
+			if err := mongoClient.AddOccupiedMetric(startTime, &endTime); err != nil {
+				log.Printf("Error adding occupied metric: %v\n", err)
+			} else {
+				log.Printf(
+					"Recorded occupancy metric: %s -> %s (%s)\n",
+					startTime.Format(time.RFC3339),
+					endTime.Format(time.RFC3339),
+					endTime.Sub(*startTime).Round(time.Second),
+				)
+			}
+		}
 	}
 
+	occupied, occupiedStartTime := occupancy.Snapshot()
+
 	// send notification
-	ntfyClient.SendOccupationNotification(bathroomOccupied)
+	ntfyClient.SendOccupationNotification(occupied)
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(
 		occupiedResponse{
-			Occupied:          bathroomOccupied,
+			Occupied:          occupied,
 			OccupiedStartTime: occupiedStartTime,
 		},
 	)
@@ -104,6 +123,7 @@ func getMetricsHandler(w http.ResponseWriter, r *http.Request, client *db.MongoC
 	}
 
 	skip := (page - 1) * itemsPerPage
+	log.Printf("Fetching metrics: page=%d itemsPerPage=%d skip=%d\n", page, itemsPerPage, skip)
 
 	totalDocuments, err := client.DocumentCount()
 	if err != nil {
@@ -138,6 +158,7 @@ func getMetricsHandler(w http.ResponseWriter, r *http.Request, client *db.MongoC
 
 	w.Header().Set("Content-Type", "text/json")
 	w.WriteHeader(http.StatusOK)
+	log.Printf("Returning %d metrics (page %d of %d, %d total)\n", len(metrics), page, totalPages, totalDocuments)
 	json.NewEncoder(w).Encode(
 		getMetricsResponse{
 			Metrics: metrics,
@@ -173,6 +194,7 @@ func clearMetricEndTimeAndDurationHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	log.Printf("Cleared end time and duration for metric %s\n", metricId)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -198,8 +220,10 @@ func reviewMetricHandler(w http.ResponseWriter, r *http.Request, client *db.Mong
 		return
 	}
 
+	log.Printf("Reviewing metric %s: confirmed=%t\n", metricId, req.Confirmed)
 	if err := client.ReviewMetric(metricId, req.Confirmed); err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
+			log.Printf("Metric %s not found for review\n", metricId)
 			http.Error(w, "Metric not found", http.StatusNotFound)
 			return
 		}
@@ -208,6 +232,7 @@ func reviewMetricHandler(w http.ResponseWriter, r *http.Request, client *db.Mong
 		return
 	}
 
+	log.Printf("Reviewed metric %s: confirmed=%t\n", metricId, req.Confirmed)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -219,11 +244,24 @@ func deleteMetricHandler(w http.ResponseWriter, r *http.Request, client *db.Mong
 		return
 	}
 
-	_, err := client.DeleteMetric(idToDelete)
+	metricId, err := bson.ObjectIDFromHex(idToDelete)
+	if err != nil {
+		log.Printf("error converting id %s to objectId: %v\n", idToDelete, err)
+		http.Error(w, "error converting id to objectId", http.StatusBadRequest)
+		return
+	}
+
+	deleted, err := client.DeleteMetric(metricId)
 	if err != nil {
 		log.Printf("Error deleting metric %s: %v\n", idToDelete, err)
 		http.Error(w, "Error deleting metric", http.StatusInternalServerError)
 		return
+	}
+
+	if !deleted {
+		log.Printf("No metric found to delete with id %s\n", idToDelete)
+	} else {
+		log.Printf("Deleted metric %s\n", idToDelete)
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -237,6 +275,7 @@ func getStatsHandler(w http.ResponseWriter, r *http.Request, client *db.MongoCli
 		return
 	}
 
+	log.Printf("Computing stats from %d metrics\n", len(metrics))
 	visits := make([]stats.Visit, 0, len(metrics))
 	for _, metric := range metrics {
 		if metric.StartTime == nil {
@@ -250,6 +289,11 @@ func getStatsHandler(w http.ResponseWriter, r *http.Request, client *db.MongoCli
 
 	rangeKey := stats.NormalizeRange(r.URL.Query().Get("range"))
 	result := stats.Compute(visits, time.Now(), statsLocation(), rangeKey)
+
+	log.Printf(
+		"Computed stats for range %s (%s to %s): %d visits, %d timed\n",
+		result.Range, result.RangeStart, result.RangeEnd, result.Visits, result.TimedVisits,
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

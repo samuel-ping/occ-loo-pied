@@ -12,15 +12,13 @@
 	import SectionHeader from '$lib/ui/SectionHeader.svelte';
 	import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
 	import DurationCard from './DurationCard.svelte';
-	import HabitCard from './HabitCard.svelte';
 	import Heatmap from './Heatmap.svelte';
 	import RhythmCard from './RhythmCard.svelte';
 	import {
 		formatClock,
+		formatDays,
 		formatDurationSeconds,
-		formatLongDate,
 		formatNumber,
-		formatPerDay,
 		formatRange,
 		formatShortDate,
 		rangeCaption
@@ -52,12 +50,13 @@
 		if (!statsData) {
 			return {
 				visits: '—',
-				perDay: '—',
 				total: '—',
 				average: '—',
 				median: '—',
 				longest: '—',
 				shortest: '—',
+				currentStreak: '—',
+				longestStreak: '—',
 				footer: '—'
 			};
 		}
@@ -66,39 +65,20 @@
 
 		return {
 			visits: formatNumber(statsData.visits),
-			perDay: `${formatPerDay(statsData.perDay)} per day`,
 			total: hasTimedVisits ? formatDurationSeconds(statsData.totalSeconds) : '—',
 			average: hasTimedVisits ? formatDurationSeconds(statsData.averageSeconds) : '—',
 			median: hasTimedVisits ? formatDurationSeconds(statsData.medianSeconds) : '—',
 			longest: hasTimedVisits ? formatDurationSeconds(statsData.longestSeconds) : '—',
 			shortest: hasTimedVisits ? formatDurationSeconds(statsData.shortestSeconds) : '—',
+			currentStreak: formatDays(statsData.habit.currentStreakDays),
+			longestStreak: formatDays(statsData.habit.longestStreakDays),
 			footer: hasTimedVisits
 				? `Longest ${formatShortDate(statsData.longestStart)} · Shortest ${formatShortDate(statsData.shortestStart)} · ${formatNumber(statsData.timedVisits)} timed visits`
 				: 'No timed visits in this range'
 		};
 	});
 
-	let habitCaption = $derived(
-		statsData
-			? statsData.range === 'all'
-				? `All time · ${formatNumber(statsData.habit.days)} days`
-				: rangeCaption(range)
-			: rangeCaption(range)
-	);
-
-	let habitPeriod = $derived(
-		!statsData
-			? '—'
-			: statsData.range === 'all'
-				? `since ${formatLongDate(statsData.habit.firstVisit)}`
-				: `${formatNumber(statsData.habit.days)} days`
-	);
-
-	let heatmapCaption = $derived(
-		statsData
-			? `${rangeCaption(range)} · ${formatPerDay(statsData.heatmap.perDay)} / day`
-			: rangeCaption(range)
-	);
+	let heatmapCaption = $derived(rangeCaption(range));
 
 	let rhythmCaption = $derived(`Start times · ${timeZone}`);
 	let headerMeta = $derived(
@@ -198,14 +178,9 @@
 
 	<section aria-label="Visits summary">
 		<Card radius={24} class="flex flex-col gap-3.5 p-[18px] lg:gap-5 lg:p-7">
-			<div class="flex items-center justify-between gap-4">
-				<p class="text-[9px] font-medium uppercase leading-[11px] tracking-[1.2px] text-muted">
-					Visits · {rangeCaption(range)}
-				</p>
-				<p class="text-[9.5px] leading-[11px] text-muted lg:text-[11px]">
-					{hero.perDay}
-				</p>
-			</div>
+			<p class="text-[9px] font-medium uppercase leading-[11px] tracking-[1.2px] text-muted">
+				Visits · {rangeCaption(range)}
+			</p>
 
 			<div class="flex items-end justify-between gap-4">
 				<div class="flex items-baseline gap-2">
@@ -233,6 +208,28 @@
 
 			<div class="flex items-center gap-2 lg:gap-4">
 				{#each [{ label: 'Average', value: hero.average }, { label: 'Median', value: hero.median }, { label: 'Longest', value: hero.longest }, { label: 'Shortest', value: hero.shortest }] as item, index (item.label)}
+					{#if index > 0}
+						<span class="h-[26px] w-px shrink-0 bg-line" aria-hidden="true"></span>
+					{/if}
+					<div class="flex min-w-0 flex-1 flex-col gap-[3px]">
+						<p
+							class="whitespace-nowrap text-[15px] font-semibold leading-[18px] text-ink lg:text-[18px] lg:leading-[22px]"
+						>
+							{item.value}
+						</p>
+						<p class="text-[8.5px] leading-[10px] text-muted">{item.label}</p>
+					</div>
+				{/each}
+			</div>
+
+			<div class="h-px w-full bg-line"></div>
+
+			<p class="text-[9px] font-medium uppercase leading-[11px] tracking-[1.2px] text-muted">
+				Streaks · {rangeCaption(range)}
+			</p>
+
+			<div class="flex items-center gap-2 lg:gap-4">
+				{#each [{ label: 'Current streak', value: hero.currentStreak }, { label: 'Longest streak', value: hero.longestStreak }] as item, index (item.label)}
 					{#if index > 0}
 						<span class="h-[26px] w-px shrink-0 bg-line" aria-hidden="true"></span>
 					{/if}
@@ -281,12 +278,6 @@
 			/>
 		</section>
 	</div>
-
-	<section class="flex flex-col gap-2.5" aria-labelledby="habit-heading">
-		<SectionHeader id="habit-heading" title="Streaks & gaps" caption={habitCaption} />
-
-		<HabitCard habit={statsData?.habit} loading={initialLoading} period={habitPeriod} />
-	</section>
 
 	<section class="flex flex-col gap-2.5" aria-labelledby="heatmap-heading">
 		<SectionHeader id="heatmap-heading" title="Every day" caption={heatmapCaption} />

@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/samuel-ping/occ-loo-pied/internal/db"
 	"github.com/samuel-ping/occ-loo-pied/internal/ntfy"
@@ -44,6 +45,11 @@ func main() {
 	if !found {
 		log.Printf("%s environmental variable not found; assuming no auth\n", TOKEN)
 	}
+
+	log.Printf(
+		"Config: port=%s ntfy_url=%s/%s auth=%t\n",
+		port, strings.TrimSuffix(ntfyBaseUrl, "/"), topic, token != "",
+	)
 
 	notificationClient := ntfy.NewClient(ntfyBaseUrl, topic, token)
 
